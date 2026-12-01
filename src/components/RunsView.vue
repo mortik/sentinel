@@ -14,6 +14,9 @@ const error = ref<string | null>(null);
 const logEl = ref<HTMLElement | null>(null);
 let unlisten: UnlistenFn | undefined;
 
+const run = computed(() => props.runs.find((r) => r.id === selected.value) ?? null);
+const active = computed(() => run.value?.status === "running" || run.value?.status === "queued");
+
 const allow = ref<Record<string, { rule: string; on: boolean }>>({});
 
 watch(
@@ -36,9 +39,6 @@ function allowAndContinue() {
     selected.value = next.id;
   });
 }
-
-const run = computed(() => props.runs.find((r) => r.id === selected.value) ?? null);
-const active = computed(() => run.value?.status === "running" || run.value?.status === "queued");
 
 function targetLabel(id: string) {
   const t = props.config.targets.find((t) => t.id === id);
