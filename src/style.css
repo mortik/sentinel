@@ -1,0 +1,320 @@
+@import "@fontsource/orbitron/600.css";
+@import "@fontsource/orbitron/800.css";
+@import "@fontsource/rajdhani/500.css";
+@import "@fontsource/rajdhani/600.css";
+@import "@fontsource/rajdhani/700.css";
+@import "@fontsource/jetbrains-mono/400.css";
+@import "@fontsource/jetbrains-mono/600.css";
+
+:root {
+  --void: #03060c;
+  --bg: #060b14;
+  --bg-raised: rgb(9 20 34 / 78%);
+  --bg-hover: rgb(62 230 255 / 7%);
+  --border: rgb(62 230 255 / 16%);
+  --border-strong: rgb(62 230 255 / 38%);
+  --text: #d3eef7;
+  --muted: #6a8a9b;
+  --accent: #3ee6ff;
+  --accent-dim: rgb(62 230 255 / 55%);
+  --glow: 0 0 12px rgb(62 230 255 / 45%);
+  --ok: #3dffa8;
+  --warn: #ffb547;
+  --bad: #ff4d6d;
+  --radius: 2px;
+  --font-display: "Orbitron", "Rajdhani", sans-serif;
+  --font-ui: "Rajdhani", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  color-scheme: dark;
+  font-family: var(--font-ui);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--text);
+  background: var(--void);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background:
+    radial-gradient(ellipse 80% 60% at 70% -10%, rgb(62 230 255 / 10%), transparent 60%),
+    radial-gradient(ellipse 60% 50% at -10% 110%, rgb(61 255 168 / 6%), transparent 60%),
+    linear-gradient(rgb(62 230 255 / 4%) 1px, transparent 1px) 0 0 / 32px 32px,
+    linear-gradient(90deg, rgb(62 230 255 / 4%) 1px, transparent 1px) 0 0 / 32px 32px,
+    var(--void);
+}
+
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 100;
+  background: repeating-linear-gradient(to bottom, rgb(0 0 0 / 0%) 0 2px, rgb(0 0 0 / 18%) 2px 3px);
+  mix-blend-mode: multiply;
+}
+
+::selection {
+  background: rgb(62 230 255 / 30%);
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgb(62 230 255 / 18%);
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-ui);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  font-family: var(--font-ui);
+  font-weight: 600;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  background: rgb(62 230 255 / 5%);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  padding: 5px 14px;
+  cursor: pointer;
+  color: var(--accent);
+  transition:
+    background 0.15s,
+    box-shadow 0.15s,
+    border-color 0.15s;
+}
+
+button:hover:not(:disabled) {
+  background: rgb(62 230 255 / 14%);
+  border-color: var(--accent);
+  box-shadow: var(--glow);
+}
+
+button:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--void);
+  box-shadow: var(--glow);
+}
+
+button.primary:hover:not(:disabled) {
+  background: #8af1ff;
+  box-shadow: 0 0 20px rgb(62 230 255 / 70%);
+}
+
+button.danger {
+  color: var(--bad);
+  border-color: rgb(255 77 109 / 40%);
+  background: rgb(255 77 109 / 5%);
+}
+
+button.danger:hover:not(:disabled) {
+  background: rgb(255 77 109 / 14%);
+  border-color: var(--bad);
+  box-shadow: 0 0 12px rgb(255 77 109 / 40%);
+}
+
+input,
+select,
+textarea {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 400;
+  background: rgb(3 8 16 / 80%);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 7px 9px;
+  width: 100%;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: rgb(106 138 155 / 60%);
+}
+
+input[type="checkbox"] {
+  width: auto;
+  accent-color: var(--accent);
+}
+
+textarea {
+  resize: vertical;
+  min-height: 70px;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--glow);
+}
+
+code,
+pre {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.spacer {
+  flex: 1;
+}
+
+/* A HUD panel: hairline frame with bright corner brackets. */
+.panel {
+  position: relative;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(6px);
+}
+
+.panel::before,
+.panel::after {
+  content: "";
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  pointer-events: none;
+  border-color: var(--accent);
+  border-style: solid;
+  filter: drop-shadow(0 0 4px rgb(62 230 255 / 70%));
+}
+
+.panel::before {
+  top: -1px;
+  left: -1px;
+  border-width: 2px 0 0 2px;
+}
+
+.panel::after {
+  bottom: -1px;
+  right: -1px;
+  border-width: 0 2px 2px 0;
+}
+
+.hud-label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--muted);
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.badge.ok {
+  color: var(--ok);
+  border-color: rgb(61 255 168 / 40%);
+  background: rgb(61 255 168 / 6%);
+}
+
+.badge.warn {
+  color: var(--warn);
+  border-color: rgb(255 181 71 / 40%);
+  background: rgb(255 181 71 / 6%);
+}
+
+.badge.bad {
+  color: var(--bad);
+  border-color: rgb(255 77 109 / 45%);
+  background: rgb(255 77 109 / 7%);
+}
+
+.badge.info {
+  color: var(--accent);
+  border-color: var(--border-strong);
+  background: rgb(62 230 255 / 6%);
+}
+
+.badge.ok::before,
+.badge.warn::before,
+.badge.bad::before,
+.badge.info::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentcolor;
+  box-shadow: 0 0 6px currentcolor;
+}
+
+.error {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  color: var(--bad);
+  background: rgb(255 77 109 / 6%);
+  border: 1px solid rgb(255 77 109 / 40%);
+  padding: 8px 12px;
+  white-space: pre-wrap;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

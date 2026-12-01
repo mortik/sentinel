@@ -1,0 +1,402 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref } from "vue";
+import type { UnlistenFn } from "@tauri-apps/api/event";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { api, on, timeAgo, type Item, type Overview, type Run, type Target } from "../api";
+
+const props = defineProps<{ target: Target }>();
+const emit = defineEmits<{ "run-started": [run: Run] }>();
+
+const overview = ref<Overview | null>(null);
+const loading = ref(false);
+const error = ref<string | null>(null);
+const asking = ref<{ item: Item | null; repo: string; prompt: string } | null>(null);
+const starting = ref(false);
+const startError = ref<string | null>(null);
+let unlisten: UnlistenFn | undefined;
+
+const sections = computed(() => {
+  const o = overview.value;
+  if (!o) return [];
+  return [
+    { key: "reviews", title: "Review requested", hint: "PRs waiting on your review", items: o.reviews },
+    { key: "assigned", title: "Assigned to you", hint: "Open issues on your plate", items: o.assigned },
+    { key: "myPrs", title: "Your pull requests", hint: "Open PRs you authored", items: o.myPrs },
+    { key: "mentioned", title: "Mentions", hint: "Open items that mention you", items: o.mentioned },
+  ].concat(
+    o.views.length
+      ? o.views.map((v) => ({ key: v.id, title: v.title, hint: v.query, items: v.items, error: v.error }))
+      : [{ key: "unassigned", title: "Unassigned issues", hint: "Open issues nobody has picked up", items: o.unassigned }],
+  ) as { key: string; title: string; hint: string; items: Item[]; error?: string | null }[];
+});
+
+const presets = computed(() => {
+  const item = asking.value?.item;
+  if (!item) return ["Summarise what is going on in this repository right now."];
+  if (item.kind === "pr")
+    return [
+      "Review this pull request. Point out bugs and risky changes, with file:line references.",
+      "Fix the failing CI checks on this PR and push the fix to its branch.",
+      "Address the unresolved review comments on this PR and push the changes.",
+    ];
+  return [
+    "Triage this issue: is it clear, reproducible, and where in the code would the fix go?",
+    "Implement this issue on a new branch, run the relevant tests, push and open a draft PR.",
+  ];
+});
+
+async function load() {
+  loading.value = true;
+  try {
+    overview.value = await api.getOverview(props.target.id);
+    error.value = null;
+  } catch (e) {
+    error.value = String(e);
+  } finally {
+    loading.value = false;
+  }
+}
+
+function ask(item: Item | null) {
+  startError.value = null;
+  const repo = item?.repo ?? (props.target.scope.includes("/") ? props.target.scope : Object.keys(props.target.repoPaths)[0] ?? "");
+  asking.value = { item, repo, prompt: "" };
+}
+
+async function start() {
+  if (!asking.value) return;
+  starting.value = true;
+  startError.value = null;
+  try {
+    const { item, repo, prompt } = asking.value;
+    const run = await api.startRun(props.target.id, repo, item?.number ?? null, prompt);
+    asking.value = null;
+    emit("run-started", run);
+  } catch (e) {
+    startError.value = String(e);
+  } finally {
+    starting.value = false;
+  }
+}
+
+function checkoutOf(repo: string): string | null {
+  const key = Object.keys(props.target.repoPaths).find((k) => k.toLowerCase() === repo.toLowerCase());
+  return key ? props.target.repoPaths[key].path : null;
+}
+
+function checksBadge(i: Item) {
+  switch (i.checks) {
+    case "SUCCESS":
+      return { cls: "ok", text: "checks ✓" };
+    case "FAILURE":
+    case "ERROR":
+      return { cls: "bad", text: "checks ✗" };
+    case "PENDING":
+    case "EXPECTED":
+      return { cls: "warn", text: "checks …" };
+    default:
+      return null;
+  }
+}
+
+function reviewBadge(i: Item) {
+  switch (i.reviewDecision) {
+    case "APPROVED":
+      return { cls: "ok", text: "approved" };
+    case "CHANGES_REQUESTED":
+      return { cls: "bad", text: "changes requested" };
+    case "REVIEW_REQUIRED":
+      return { cls: "", text: "review required" };
+    default:
+      return null;
+  }
+}
+
+onMounted(async () => {
+  await load();
+  unlisten = await on("poll-done", load);
+});
+onUnmounted(() => unlisten?.());
+</script>
+
+<template>
+  <div class="page">
+    <header class="row head">
+      <div>
+        <div class="hud-label">Sector // {{ target.scope.includes("/") ? "repository" : "organization" }}</div>
+        <h1><span class="glyph">◈</span>{{ target.label || target.scope }}</h1>
+        <span class="hud-label">{{ target.scope }}<template v-if="overview"> · synced {{ timeAgo(overview.fetchedAt) }} ago</template></span>
+      </div>
+      <span class="spacer" />
+      <button @click="ask(null)">Ask Claude…</button>
+      <button :disabled="loading" @click="load">{{ loading ? "Loading…" : "Refresh" }}</button>
+    </header>
+
+    <div v-if="asking" class="ask panel">
+      <div class="row">
+        <strong v-if="asking.item">{{ asking.item.repo }}#{{ asking.item.number }} — {{ asking.item.title }}</strong>
+        <template v-else>
+          <strong>Repository</strong>
+          <input v-model="asking.repo" placeholder="owner/repo" class="repo-input" />
+        </template>
+        <span class="spacer" />
+        <button @click="asking = null">Cancel</button>
+      </div>
+      <div class="presets">
+        <button v-for="p in presets" :key="p" class="preset" @click="asking.prompt = p">{{ p }}</button>
+      </div>
+      <textarea v-model="asking.prompt" placeholder="What should Claude do?" rows="3" @keydown.meta.enter="start" @keydown.ctrl.enter="start" />
+      <div v-if="startError" class="error">{{ startError }}</div>
+      <div class="row">
+        <span class="muted small">
+          Runs as {{ target.claudeConfigDir || "the default Claude account" }} · {{ target.permissionMode }} ·
+          {{ checkoutOf(asking.repo) ? `worktree of ${checkoutOf(asking.repo)}` : "no checkout configured, Sentinel clones it" }}
+        </span>
+        <span class="spacer" />
+        <button class="primary" :disabled="starting || !asking.prompt.trim() || !asking.repo.includes('/')" @click="start">
+          {{ starting ? "Starting…" : "Start run" }}
+        </button>
+      </div>
+    </div>
+
+    <div v-if="error" class="error">{{ error }}</div>
+
+    <div class="grid">
+      <section v-for="s in sections" :key="s.key" class="card panel">
+        <header class="row card-head">
+          <h2>{{ s.title }}</h2>
+          <span class="count" :class="{ zero: !s.items.length }">[{{ String(s.items.length).padStart(2, "0") }}]</span>
+          <span class="spacer" />
+          <span class="muted small hint" :title="s.hint">{{ s.hint }}</span>
+        </header>
+        <p v-if="s.error" class="error view-error">{{ s.error }}</p>
+        <p v-else-if="!s.items.length" class="none hud-label">// All clear</p>
+        <ul>
+          <li v-for="i in s.items" :key="i.url" class="item">
+            <div class="item-main" role="link" tabindex="0" @click="openUrl(i.url)" @keydown.enter="openUrl(i.url)">
+              <div class="title">
+                <span class="kind" :class="i.kind">{{ i.kind === "pr" ? "PR" : "ISS" }}</span>
+                {{ i.title }}
+              </div>
+              <div class="meta muted">
+                <span class="mono">{{ i.repo }}#{{ i.number }}</span> · {{ i.author }} · <span class="mono">T-{{ timeAgo(i.updatedAt) }}</span>
+                <span v-if="i.isDraft" class="badge">draft</span>
+                <span v-if="i.issueType" class="badge info">{{ i.issueType }}</span>
+                <span v-for="p in i.projects ?? []" :key="p.number" class="badge">{{ p.status ?? "no status" }}</span>
+                <span v-if="reviewBadge(i)" class="badge" :class="reviewBadge(i)!.cls">{{ reviewBadge(i)!.text }}</span>
+                <span v-if="checksBadge(i)" class="badge" :class="checksBadge(i)!.cls">{{ checksBadge(i)!.text }}</span>
+                <span v-for="l in i.labels" :key="l.name" class="label" :style="{ '--c': '#' + l.color }">{{ l.name }}</span>
+              </div>
+            </div>
+            <button class="ask-btn" title="Start a Claude run on this item" @click="ask(i)">Claude</button>
+          </li>
+        </ul>
+      </section>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.page {
+  padding: 24px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.head {
+  align-items: flex-end;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+h1 {
+  margin: 2px 0;
+  font-size: 26px;
+  letter-spacing: 0.14em;
+  color: #eafcff;
+  text-shadow: 0 0 14px rgb(62 230 255 / 35%);
+}
+
+.glyph {
+  color: var(--accent);
+  margin-right: 10px;
+  font-size: 0.8em;
+}
+
+h2 {
+  margin: 0;
+  font-size: 14px;
+  color: var(--accent);
+}
+
+.small {
+  font-size: 12px;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.ask {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-color: var(--accent-dim);
+  box-shadow: 0 0 30px rgb(62 230 255 / 10%);
+}
+
+.repo-input {
+  max-width: 260px;
+}
+
+.presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.preset {
+  font-size: 12px;
+  text-transform: none;
+  letter-spacing: 0.02em;
+  padding: 3px 10px;
+  color: var(--text);
+  border-color: var(--border);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(440px, 1fr));
+  gap: 18px;
+  align-items: start;
+}
+
+.card-head {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  background: linear-gradient(90deg, rgb(62 230 255 / 8%), transparent 70%);
+}
+
+.hint {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 55%;
+}
+
+.view-error {
+  margin: 10px 14px;
+}
+
+.count {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+  text-shadow: var(--glow);
+}
+
+.count.zero {
+  color: var(--muted);
+  text-shadow: none;
+}
+
+.none {
+  margin: 0;
+  padding: 14px;
+}
+
+ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 440px;
+  overflow-y: auto;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  border-bottom: 1px solid rgb(62 230 255 / 7%);
+  transition: background 0.12s;
+}
+
+.item:last-child {
+  border-bottom: none;
+}
+
+.item:hover {
+  background: var(--bg-hover);
+}
+
+.item-main {
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.title {
+  font-weight: 600;
+  font-size: 15px;
+  line-height: 1.3;
+}
+
+.item:hover .title {
+  color: #eafcff;
+}
+
+.kind {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  padding: 1px 5px;
+  margin-right: 6px;
+  vertical-align: 2px;
+  border: 1px solid currentcolor;
+}
+
+.kind.pr {
+  color: var(--ok);
+}
+
+.kind.issue {
+  color: var(--accent);
+}
+
+.meta {
+  font-size: 13px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  align-items: center;
+  margin-top: 3px;
+}
+
+.label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding: 0 6px;
+  color: color-mix(in srgb, var(--c) 70%, white);
+  background: color-mix(in srgb, var(--c) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--c) 50%, transparent);
+}
+
+.ask-btn {
+  font-size: 11px;
+  padding: 3px 10px;
+  opacity: 0;
+}
+
+.item:hover .ask-btn,
+.ask-btn:focus-visible {
+  opacity: 1;
+}
+</style>

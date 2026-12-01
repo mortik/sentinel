@@ -1,0 +1,302 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref } from "vue";
+import type { UnlistenFn } from "@tauri-apps/api/event";
+import { api, on, type Config, type Run } from "./api";
+import OverviewView from "./components/OverviewView.vue";
+import RunsView from "./components/RunsView.vue";
+import SettingsView from "./components/SettingsView.vue";
+import InboxView from "./components/InboxView.vue";
+import SentinelLogo from "./components/SentinelLogo.vue";
+
+type View = { kind: "target"; id: string } | { kind: "inbox" } | { kind: "runs" } | { kind: "settings" };
+
+const config = ref<Config | null>(null);
+const viewer = ref<string | null>(null);
+const viewerError = ref<string | null>(null);
+const view = ref<View>({ kind: "settings" });
+const runs = ref<Run[]>([]);
+const selectedRunId = ref<string | null>(null);
+const pollError = ref<string | null>(null);
+const lastPoll = ref<string | null>(null);
+const unread = ref(0);
+const unlisten: UnlistenFn[] = [];
+
+async function loadUnread() {
+  const items = await api.listInbox(false);
+  unread.value = items.filter((i) => !i.read).length;
+}
+
+const runningCount = computed(() => runs.value.filter((r) => r.status === "running" || r.status === "queued").length);
+const currentTarget = computed(() =>
+  view.value.kind === "target" ? config.value?.targets.find((t) => t.id === (view.value as { id: string }).id) : undefined,
+);
+
+async function loadViewer() {
+  try {
+    viewer.value = await api.getViewer();
+    viewerError.value = null;
+  } catch (e) {
+    viewerError.value = String(e);
+  }
+}
+
+function upsertRun(run: Run) {
+  const i = runs.value.findIndex((r) => r.id === run.id);
+  if (i >= 0) runs.value[i] = run;
+  else runs.value.unshift(run);
+}
+
+function openRun(run: Run) {
+  upsertRun(run);
+  selectedRunId.value = run.id;
+  view.value = { kind: "runs" };
+}
+
+async function onSaved(c: Config) {
+  config.value = c;
+  await loadViewer();
+}
+
+onMounted(async () => {
+  config.value = await api.getConfig();
+  runs.value = await api.listRuns();
+  const first = config.value.targets[0];
+  if (first) view.value = { kind: "target", id: first.id };
+  await loadViewer();
+  await loadUnread();
+  unlisten.push(await on("inbox-changed", loadUnread));
+  unlisten.push(await on<Run>("run-updated", upsertRun));
+  unlisten.push(await on<string>("poll-error", (e) => (pollError.value = e)));
+  unlisten.push(
+    await on<string>("poll-done", (at) => {
+      pollError.value = null;
+      lastPoll.value = at;
+    }),
+  );
+});
+
+onUnmounted(() => unlisten.forEach((u) => u()));
+</script>
+
+<template>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <SentinelLogo class="logo" />
+        <div>
+          <div class="wordmark">SENTINEL</div>
+          <div class="hud-label">{{ viewer ? `op // ${viewer}` : "op // unlinked" }}</div>
+        </div>
+      </div>
+
+      <nav>
+        <div class="hud-label nav-label">// Sectors</div>
+        <button
+          v-for="t in config?.targets ?? []"
+          :key="t.id"
+          class="nav-item"
+          :class="{ active: view.kind === 'target' && view.id === t.id }"
+          @click="view = { kind: 'target', id: t.id }"
+        >
+          <span class="nav-text">{{ t.label || t.scope || "Untitled" }}</span>
+          <span class="tag">{{ t.scope.includes("/") ? "REPO" : "ORG" }}</span>
+        </button>
+        <p v-if="config && !config.targets.length" class="muted empty">No sectors yet. Add a target in Settings.</p>
+
+        <div class="hud-label nav-label">// Comms</div>
+        <button class="nav-item" :class="{ active: view.kind === 'inbox' }" @click="view = { kind: 'inbox' }">
+          <span class="nav-text">Inbox</span>
+          <span v-if="unread" class="badge info">{{ unread }} new</span>
+        </button>
+
+        <div class="hud-label nav-label">// Claude</div>
+        <button class="nav-item" :class="{ active: view.kind === 'runs' }" @click="view = { kind: 'runs' }">
+          <span class="nav-text">Runs</span>
+          <span v-if="runningCount" class="badge info">{{ runningCount }} active</span>
+        </button>
+        <button class="nav-item" :class="{ active: view.kind === 'settings' }" @click="view = { kind: 'settings' }">
+          <span class="nav-text">Settings</span>
+        </button>
+      </nav>
+
+      <div class="status">
+        <div class="link-state" :class="{ bad: !!pollError || !!viewerError }">
+          <span class="dot" />
+          <span v-if="viewerError">GitHub link down</span>
+          <span v-else-if="pollError" :title="pollError">Scan failed</span>
+          <span v-else-if="lastPoll">Scan {{ new Date(lastPoll).toLocaleTimeString() }}</span>
+          <span v-else>Link standby</span>
+        </div>
+        <button class="scan" @click="api.pollNow()">Scan</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div v-if="viewerError && view.kind !== 'settings'" class="error banner">
+        GitHub is not connected: {{ viewerError }}
+      </div>
+      <OverviewView
+        v-if="view.kind === 'target' && currentTarget"
+        :key="currentTarget.id"
+        :target="currentTarget"
+        @run-started="openRun"
+      />
+      <InboxView v-else-if="view.kind === 'inbox' && config" :config="config" @run-started="openRun" />
+      <RunsView
+        v-else-if="view.kind === 'runs' && config"
+        v-model:selected="selectedRunId"
+        :runs="runs"
+        :config="config"
+      />
+      <SettingsView v-else-if="view.kind === 'settings' && config" :config="config" @saved="onSaved" />
+    </main>
+  </div>
+</template>
+
+<style scoped>
+.shell {
+  display: grid;
+  grid-template-columns: 240px 1fr;
+  height: 100vh;
+}
+
+.sidebar {
+  background: linear-gradient(180deg, rgb(8 18 32 / 92%), rgb(4 10 20 / 92%));
+  border-right: 1px solid var(--border);
+  box-shadow: inset -1px 0 0 rgb(62 230 255 / 6%), 8px 0 30px rgb(0 0 0 / 40%);
+  display: flex;
+  flex-direction: column;
+  padding: 18px 12px 14px;
+  gap: 18px;
+  overflow-y: auto;
+  position: relative;
+  z-index: 1;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 6px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.logo {
+  width: 38px;
+  height: 38px;
+  color: var(--accent);
+  filter: drop-shadow(0 0 6px rgb(62 230 255 / 70%));
+  flex: none;
+}
+
+.wordmark {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 17px;
+  letter-spacing: 0.28em;
+  color: var(--accent);
+  text-shadow: 0 0 10px rgb(62 230 255 / 60%);
+}
+
+nav {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1;
+}
+
+.nav-label {
+  padding: 14px 8px 6px;
+}
+
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  padding: 7px 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  letter-spacing: 0.08em;
+}
+
+.nav-item:hover:not(:disabled) {
+  box-shadow: none;
+  border-color: var(--border);
+}
+
+.nav-item.active {
+  border-color: var(--accent-dim);
+  background: linear-gradient(90deg, rgb(62 230 255 / 14%), rgb(62 230 255 / 3%));
+  color: var(--accent);
+  box-shadow: inset 0 0 14px rgb(62 230 255 / 10%);
+}
+
+.nav-text {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tag {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+
+.empty {
+  padding: 0 8px;
+  font-size: 13px;
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 6px 0;
+  border-top: 1px solid var(--border);
+}
+
+.link-state {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ok);
+}
+
+.link-state.bad {
+  color: var(--bad);
+}
+
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentcolor;
+  box-shadow: 0 0 8px currentcolor;
+  animation: pulse 2s ease-in-out infinite;
+}
+
+.scan {
+  font-size: 11px;
+  padding: 3px 10px;
+}
+
+.main {
+  overflow-y: auto;
+  min-width: 0;
+}
+
+.banner {
+  margin: 16px 28px 0;
+}
+</style>

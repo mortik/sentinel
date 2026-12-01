@@ -1,0 +1,330 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+
+export interface TelegramConfig {
+  enabled: boolean;
+  botToken: string;
+  allowedChatIds: number[];
+}
+
+export interface Target {
+  id: string;
+  scope: string;
+  label: string;
+  claudeConfigDir: string | null;
+  repoPaths: Record<string, Checkout>;
+  trigger: string;
+  allowedUsers: string[];
+  permissionMode: string;
+  allowedTools: string[];
+  model: string | null;
+  watchComments: boolean;
+  notifyNewItems: boolean;
+  views: IssueView[];
+}
+
+export interface Checkout {
+  path: string;
+  worktreeDir: string;
+  setup: string;
+  teardown: string;
+}
+
+export interface Denial {
+  tool: string;
+  detail: string;
+  rule: string;
+}
+
+export interface IssueView {
+  id: string;
+  title: string;
+  issueTypes: string[];
+  project: number | null;
+  statuses: string[];
+  assignee: "any" | "me" | "none";
+  extra: string;
+}
+
+export interface OwnerMeta {
+  issueTypes: string[];
+  projects: { number: number; title: string; statuses: string[] }[];
+}
+
+export interface Config {
+  githubToken: string | null;
+  claudeBin: string;
+  pollIntervalSecs: number;
+  commentSignature: string;
+  telegram: TelegramConfig;
+  targets: Target[];
+  inputs: Input[];
+}
+
+export interface SlackSource {
+  kind: "slack";
+  token: string;
+  channels: string[];
+  mentions: boolean;
+}
+
+export interface DiscordSource {
+  kind: "discord";
+  botToken: string;
+  userId: string;
+  channelIds: string[];
+  mentions: boolean;
+}
+
+export interface FeedSource {
+  kind: "feed";
+  url: string;
+  headers: { name: string; value: string }[];
+  itemsPath: string;
+  idField: string;
+  titleField: string;
+  bodyField: string;
+  authorField: string;
+  createdField: string;
+  urlField: string;
+  urlTemplate: string;
+  intervalSecs: number;
+}
+
+export type InputSource = SlackSource | DiscordSource | FeedSource;
+
+export interface Input {
+  id: string;
+  label: string;
+  enabled: boolean;
+  notify: boolean;
+  forwardTelegram: boolean;
+  targetId: string | null;
+  source: InputSource;
+}
+
+export interface InboxItem {
+  id: string;
+  inputId: string;
+  kind: InputSource["kind"];
+  channel: string | null;
+  title: string | null;
+  body: string;
+  url: string | null;
+  author: string | null;
+  createdAt: string;
+  receivedAt: string;
+  read: boolean;
+  done: boolean;
+}
+
+export interface InputStatus {
+  ok: boolean;
+  message: string;
+  at: string;
+}
+
+export interface TestResult {
+  message: string;
+  items: InboxItem[];
+}
+
+export interface Label {
+  name: string;
+  color: string;
+}
+
+export interface Item {
+  kind: "pr" | "issue";
+  repo: string;
+  number: number;
+  title: string;
+  url: string;
+  author: string;
+  createdAt: string;
+  updatedAt: string;
+  isDraft: boolean;
+  reviewDecision: string | null;
+  checks: string | null;
+  labels: Label[];
+  assignees: string[];
+  commentCount: number;
+  issueType: string | null;
+  projects?: { number: number; status: string | null }[];
+}
+
+export interface ViewResult {
+  id: string;
+  title: string;
+  query: string;
+  items: Item[];
+  error: string | null;
+}
+
+export interface Overview {
+  reviews: Item[];
+  myPrs: Item[];
+  assigned: Item[];
+  mentioned: Item[];
+  unassigned: Item[];
+  views: ViewResult[];
+  fetchedAt: string;
+}
+
+export type Source =
+  | { kind: "dashboard" }
+  | { kind: "githubComment"; commentUrl: string; author: string }
+  | { kind: "telegram"; chatId: number };
+
+export interface Run {
+  id: string;
+  targetId: string;
+  repo: string;
+  number: number | null;
+  prompt: string;
+  source: Source;
+  status: "queued" | "running" | "done" | "failed" | "stopped" | "interrupted";
+  worktree: string | null;
+  branch: string | null;
+  sessionId: string | null;
+  result: string | null;
+  costUsd: number | null;
+  createdAt: string;
+  finishedAt: string | null;
+  denials: Denial[];
+}
+
+export interface RunEvent {
+  runId: string;
+  seq: number;
+  ts: string;
+  kind: string;
+  text: string;
+}
+
+export interface ClaudeAccount {
+  loggedIn?: boolean;
+  email?: string;
+  subscriptionType?: string;
+  planTier?: string;
+  authMethod?: string;
+}
+
+export const api = {
+  getConfig: () => invoke<Config>("get_config"),
+  saveConfig: (config: Config) => invoke<Config>("save_config", { config }),
+  getViewer: () => invoke<string>("get_viewer"),
+  getOverview: (targetId: string) => invoke<Overview>("get_overview", { targetId }),
+  ownerMeta: (owner: string) => invoke<OwnerMeta>("owner_meta", { owner }),
+  listRuns: () => invoke<Run[]>("list_runs"),
+  listInbox: (includeDone: boolean) => invoke<InboxItem[]>("list_inbox", { includeDone }),
+  setInboxState: (ids: string[], state: { read?: boolean; done?: boolean }) =>
+    invoke<void>("set_inbox_state", { ids, read: state.read ?? null, done: state.done ?? null }),
+  inputStatus: () => invoke<Record<string, InputStatus>>("input_status"),
+  testInput: (input: Input) => invoke<TestResult>("test_input", { input }),
+  getRunEvents: (id: string) => invoke<RunEvent[]>("get_run_events", { id }),
+  startRun: (targetId: string, repo: string, number: number | null, prompt: string) =>
+    invoke<Run>("start_run", { targetId, repo, number, prompt }),
+  replyRun: (id: string, prompt: string) => invoke<Run>("reply_run", { id, prompt }),
+  allowAndContinue: (id: string, rules: string[]) => invoke<Run>("allow_and_continue", { id, rules }),
+  stopRun: (id: string) => invoke<boolean>("stop_run", { id }),
+  removeWorktree: (id: string) => invoke<void>("remove_worktree", { id }),
+  pollNow: () => invoke<void>("poll_now"),
+  claudeAccount: (configDir: string | null) =>
+    invoke<ClaudeAccount>("claude_account", { configDir }),
+  loginCommand: (configDir: string) => invoke<string>("login_command", { configDir }),
+};
+
+export function on<T>(event: string, handler: (payload: T) => void): Promise<UnlistenFn> {
+  return listen<T>(event, (e) => handler(e.payload));
+}
+
+export function newTarget(): Target {
+  return {
+    id: crypto.randomUUID(),
+    scope: "",
+    label: "",
+    claudeConfigDir: null,
+    repoPaths: {},
+    trigger: "/claude",
+    allowedUsers: [],
+    permissionMode: "acceptEdits",
+    allowedTools: [],
+    model: null,
+    watchComments: true,
+    notifyNewItems: true,
+    views: [],
+  };
+}
+
+export function newView(): IssueView {
+  return {
+    id: crypto.randomUUID(),
+    title: "",
+    issueTypes: [],
+    project: null,
+    statuses: [],
+    assignee: "any",
+    extra: "",
+  };
+}
+
+export function timeAgo(iso: string): string {
+  const s = Math.round((Date.now() - new Date(iso).getTime()) / 1000);
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.floor(s / 60)}m`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h`;
+  return `${Math.floor(s / 86400)}d`;
+}
+
+function baseInput(label: string, source: InputSource): Input {
+  return { id: crypto.randomUUID(), label, enabled: true, notify: true, forwardTelegram: false, targetId: null, source };
+}
+
+export function newFeedSource(): FeedSource {
+  return {
+    kind: "feed",
+    url: "",
+    headers: [],
+    itemsPath: "items",
+    idField: "id",
+    titleField: "title",
+    bodyField: "body",
+    authorField: "author",
+    createdField: "createdAt",
+    urlField: "url",
+    urlTemplate: "",
+    intervalSecs: 120,
+  };
+}
+
+export const inputPresets: { key: string; label: string; make: () => Input }[] = [
+  {
+    key: "slack",
+    label: "Slack",
+    make: () => baseInput("Slack", { kind: "slack", token: "", channels: [], mentions: true }),
+  },
+  {
+    key: "discord",
+    label: "Discord",
+    make: () => baseInput("Discord", { kind: "discord", botToken: "", userId: "", channelIds: [], mentions: true }),
+  },
+  { key: "feed", label: "JSON feed", make: () => baseInput("Feed", newFeedSource()) },
+  {
+    key: "fleetyards-feedback",
+    label: "Fleetyards feedback",
+    make: () =>
+      baseInput("Fleetyards feedback", {
+        ...newFeedSource(),
+        url: "https://admin.fleetyards.net/api/v1/feedback",
+        headers: [{ name: "Authorization", value: "Bearer " }],
+        titleField: "featureName",
+        bodyField: "message",
+        authorField: "username",
+        urlField: "",
+        urlTemplate: "https://admin.fleetyards.net/feedback/{id}",
+      }),
+  },
+];
+
+export const sourceTag: Record<InputSource["kind"], string> = { slack: "SLK", discord: "DSC", feed: "FEED" };

@@ -1,0 +1,815 @@
+<script setup lang="ts">
+import { onMounted, onUnmounted, reactive, ref } from "vue";
+import type { UnlistenFn } from "@tauri-apps/api/event";
+import {
+  api,
+  inputPresets,
+  newTarget,
+  newView,
+  on,
+  sourceTag,
+  timeAgo,
+  type ClaudeAccount,
+  type Config,
+  type Input,
+  type InputStatus,
+  type IssueView,
+  type OwnerMeta,
+  type Target,
+  type TestResult,
+} from "../api";
+
+const props = defineProps<{ config: Config }>();
+const emit = defineEmits<{ saved: [config: Config] }>();
+
+const draft = reactive<Config>(JSON.parse(JSON.stringify(props.config)));
+const saving = ref(false);
+const message = ref<{ ok: boolean; text: string } | null>(null);
+const accounts = reactive<Record<string, ClaudeAccount | string>>({});
+const loginCmds = reactive<Record<string, string>>({});
+const newRepo = reactive<Record<string, { repo: string; path: string }>>({});
+
+const statuses = reactive<Record<string, InputStatus>>({});
+const tests = reactive<Record<string, TestResult | string>>({});
+let unlistenStatus: UnlistenFn | undefined;
+
+onMounted(async () => {
+  Object.assign(statuses, await api.inputStatus());
+  unlistenStatus = await on<[string, InputStatus]>("input-status", ([id, st]) => (statuses[id] = st));
+});
+onUnmounted(() => unlistenStatus?.());
+
+function addInput(key: string) {
+  const preset = inputPresets.find((p) => p.key === key);
+  if (preset) draft.inputs.push(preset.make());
+}
+
+async function testInput(input: Input) {
+  tests[input.id] = "Testing…";
+  try {
+    tests[input.id] = await api.testInput(JSON.parse(JSON.stringify(input)));
+  } catch (e) {
+    tests[input.id] = String(e);
+  }
+}
+
+function testResult(id: string): TestResult | null {
+  const t = tests[id];
+  return t && typeof t !== "string" ? t : null;
+}
+
+const metas = reactive<Record<string, OwnerMeta | string>>({});
+
+async function loadMeta(t: Target) {
+  const owner = t.scope.split("/")[0];
+  if (!owner) return;
+  metas[t.id] = "Loading…";
+  try {
+    metas[t.id] = await api.ownerMeta(owner);
+  } catch (e) {
+    metas[t.id] = String(e);
+  }
+}
+
+function meta(t: Target): OwnerMeta | null {
+  const m = metas[t.id];
+  return m && typeof m !== "string" ? m : null;
+}
+
+function projectStatuses(t: Target, v: IssueView): string[] {
+  return meta(t)?.projects.find((p) => p.number === v.project)?.statuses ?? [];
+}
+
+function toggle(list: string[], value: string) {
+  const i = list.indexOf(value);
+  if (i >= 0) list.splice(i, 1);
+  else list.push(value);
+}
+
+function setProject(v: IssueView, value: string) {
+  v.project = value ? Number(value) : null;
+  v.statuses = [];
+}
+
+const permissionModes = ["default", "acceptEdits", "plan", "auto", "bypassPermissions"];
+
+function list(value: string): string[] {
+  return value
+    .split(/[\n,]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function lines(value: string): string[] {
+  return value
+    .split("\n")
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function addTarget() {
+  const t = newTarget();
+  draft.targets.push(t);
+  newRepo[t.id] = { repo: "", path: "" };
+}
+
+function removeTarget(t: Target) {
+  draft.targets.splice(draft.targets.indexOf(t), 1);
+}
+
+function repoDraft(t: Target) {
+  return (newRepo[t.id] ??= { repo: "", path: "" });
+}
+
+function addRepoPath(t: Target) {
+  const d = repoDraft(t);
+  if (!d.repo.includes("/") || !d.path.trim()) return;
+  t.repoPaths[d.repo.trim()] = { path: d.path.trim(), worktreeDir: "", setup: "", teardown: "" };
+  newRepo[t.id] = { repo: "", path: "" };
+}
+
+async function checkAccount(t: Target) {
+  accounts[t.id] = "Checking…";
+  try {
+    accounts[t.id] = await api.claudeAccount(t.claudeConfigDir);
+  } catch (e) {
+    accounts[t.id] = String(e);
+  }
+  if (t.claudeConfigDir) loginCmds[t.id] = await api.loginCommand(t.claudeConfigDir);
+}
+
+async function save() {
+  for (const t of draft.targets) addRepoPath(t);
+  saving.value = true;
+  message.value = null;
+  try {
+    const saved = await api.saveConfig(JSON.parse(JSON.stringify(draft)));
+    Object.assign(draft, saved);
+    emit("saved", saved);
+    message.value = { ok: true, text: "Saved." };
+  } catch (e) {
+    message.value = { ok: false, text: String(e) };
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+
+<template>
+  <div class="page">
+    <header class="row">
+      <h1>Settings</h1>
+      <span class="spacer" />
+      <span v-if="message" :class="message.ok ? 'muted' : 'error'">{{ message.text }}</span>
+      <button class="primary" :disabled="saving" @click="save">{{ saving ? "Saving…" : "Save" }}</button>
+    </header>
+
+    <section class="card panel">
+      <h2>General</h2>
+      <label>
+        GitHub token
+        <input v-model="draft.githubToken" type="password" placeholder="Leave empty to use `gh auth token`" />
+      </label>
+      <div class="cols">
+        <label>
+          Claude CLI
+          <input v-model="draft.claudeBin" placeholder="claude" />
+        </label>
+        <label>
+          Poll interval (seconds)
+          <input v-model.number="draft.pollIntervalSecs" type="number" min="15" />
+        </label>
+        <label>
+          Signature on bot comments
+          <input v-model="draft.commentSignature" />
+        </label>
+      </div>
+    </section>
+
+    <section class="card panel">
+      <h2>Comms // Telegram</h2>
+      <p class="muted">
+        Create a bot with @BotFather and paste its token. Message the bot once: it answers with your chat id, which goes in the
+        allow-list. Only allow-listed chats can start runs.
+      </p>
+      <label class="check"><input v-model="draft.telegram.enabled" type="checkbox" /> Enabled</label>
+      <div class="cols">
+        <label>
+          Bot token
+          <input v-model="draft.telegram.botToken" type="password" />
+        </label>
+        <label>
+          Allowed chat ids
+          <input
+            :value="draft.telegram.allowedChatIds.join(', ')"
+            placeholder="123456789"
+            @change="draft.telegram.allowedChatIds = list(($event.target as HTMLInputElement).value).map(Number).filter((n) => !isNaN(n))"
+          />
+        </label>
+      </div>
+    </section>
+
+    <header class="row">
+      <h2>Inputs</h2>
+      <span class="spacer" />
+      <select class="add-input" value="" @change="addInput(($event.target as HTMLSelectElement).value); ($event.target as HTMLSelectElement).value = ''">
+        <option value="" disabled>Add input…</option>
+        <option v-for="p in inputPresets" :key="p.key" :value="p.key">{{ p.label }}</option>
+      </select>
+    </header>
+    <p v-if="!draft.inputs.length" class="muted small">
+      Inputs feed the Inbox: Slack channels and mentions, Discord channels and mentions, and any JSON endpoint that lists items.
+    </p>
+
+    <section v-for="(input, ii) in draft.inputs" :key="input.id" class="card panel">
+      <div class="row">
+        <span class="src-tag">{{ sourceTag[input.source.kind] }}</span>
+        <input v-model="input.label" class="grow label-input" placeholder="Name" />
+        <label class="check"><input v-model="input.enabled" type="checkbox" /> Enabled</label>
+      </div>
+      <div v-if="statuses[input.id]" class="status" :class="{ bad: !statuses[input.id].ok }">
+        <span class="dot" /> {{ statuses[input.id].message }} · {{ timeAgo(statuses[input.id].at) }} ago
+      </div>
+
+      <template v-if="input.source.kind === 'slack'">
+        <p class="muted small">
+          Create a Slack app for your workspace, add the user scopes <code>search:read</code>, <code>channels:history</code>,
+          <code>groups:history</code>, <code>channels:read</code>, <code>groups:read</code> and <code>users:read</code>, install it and
+          paste the user token (<code>xoxp-…</code>). Mentions are found with search, so they cover every channel you can see.
+        </p>
+        <div class="cols">
+          <label>
+            User token
+            <input v-model="input.source.token" type="password" placeholder="xoxp-…" />
+          </label>
+          <label>
+            Channels
+            <input
+              :value="input.source.channels.join(', ')"
+              placeholder="#general, C0123ABCD"
+              @change="input.source.channels = list(($event.target as HTMLInputElement).value)"
+            />
+          </label>
+        </div>
+        <label class="check"><input v-model="input.source.mentions" type="checkbox" /> Messages that mention me</label>
+      </template>
+
+      <template v-else-if="input.source.kind === 'discord'">
+        <p class="muted small">
+          Create an application in the Discord developer portal, add a bot, turn on the <strong>Message Content</strong> intent and
+          invite it to your servers with "Read Messages/View Channels" and "Read Message History". Your user id comes from
+          Developer Mode → right-click yourself → Copy User ID. Messages arrive live over the Gateway.
+        </p>
+        <div class="cols">
+          <label>
+            Bot token
+            <input v-model="input.source.botToken" type="password" />
+          </label>
+          <label>
+            Your user id
+            <input v-model="input.source.userId" placeholder="123456789012345678" />
+          </label>
+        </div>
+        <label>
+          Channel ids to watch
+          <input
+            :value="input.source.channelIds.join(', ')"
+            placeholder="channel ids, comma separated"
+            @change="input.source.channelIds = list(($event.target as HTMLInputElement).value)"
+          />
+        </label>
+        <label class="check"><input v-model="input.source.mentions" type="checkbox" /> Messages that mention me, and DMs to the bot</label>
+      </template>
+
+      <template v-else>
+        <p class="muted small">
+          Polls any JSON endpoint that lists items and maps fields by dotted path (<code>user.name</code>, <code>data.0.id</code>). The
+          URL template fills <code>{field}</code> placeholders from each item.
+        </p>
+        <div class="cols">
+          <label class="wide">
+            URL
+            <input v-model="input.source.url" placeholder="https://example.com/api/items?state=open" />
+          </label>
+          <label>
+            Every (seconds)
+            <input v-model.number="input.source.intervalSecs" type="number" min="30" />
+          </label>
+        </div>
+        <div class="field">
+          <span class="field-label">Headers</span>
+          <div v-for="(h, hi) in input.source.headers" :key="hi" class="row">
+            <input v-model="h.name" class="header-name" placeholder="Authorization" />
+            <input v-model="h.value" class="grow" type="password" placeholder="Bearer …" />
+            <button class="danger" @click="input.source.headers.splice(hi, 1)">Remove</button>
+          </div>
+          <div><button @click="input.source.headers.push({ name: '', value: '' })">Add header</button></div>
+        </div>
+        <div class="cols mapping">
+          <label>Items path<input v-model="input.source.itemsPath" placeholder="(response root)" /></label>
+          <label>Id<input v-model="input.source.idField" /></label>
+          <label>Title<input v-model="input.source.titleField" /></label>
+          <label>Body<input v-model="input.source.bodyField" /></label>
+          <label>Author<input v-model="input.source.authorField" /></label>
+          <label>Created at<input v-model="input.source.createdField" /></label>
+          <label>Link field<input v-model="input.source.urlField" /></label>
+          <label>Link template<input v-model="input.source.urlTemplate" placeholder="https://…/{id}" /></label>
+        </div>
+      </template>
+
+      <div class="cols">
+        <label>
+          Sector for Claude runs
+          <select v-model="input.targetId">
+            <option :value="null">First sector</option>
+            <option v-for="t in draft.targets" :key="t.id" :value="t.id">{{ t.label || t.scope }}</option>
+          </select>
+        </label>
+      </div>
+      <div class="row toggles">
+        <label class="check"><input v-model="input.notify" type="checkbox" /> Desktop notification</label>
+        <label class="check"><input v-model="input.forwardTelegram" type="checkbox" /> Forward to Telegram</label>
+      </div>
+
+      <div v-if="tests[input.id]" class="test">
+        <template v-if="typeof tests[input.id] === 'string'">
+          <span :class="tests[input.id] === 'Testing…' ? 'muted' : 'error'">{{ tests[input.id] }}</span>
+        </template>
+        <template v-else>
+          <div class="ok-line">{{ testResult(input.id)!.message }}</div>
+          <div v-for="it in testResult(input.id)!.items" :key="it.id" class="preview">
+            <span class="muted">{{ it.channel || "" }} {{ it.author || "" }}</span>
+            <strong v-if="it.title"> {{ it.title }}</strong>
+            <span> {{ it.body.slice(0, 140) }}</span>
+          </div>
+        </template>
+      </div>
+
+      <div class="row">
+        <button @click="testInput(input)">Test</button>
+        <span class="muted small">Tests use the values above, saved or not.</span>
+        <span class="spacer" />
+        <button class="danger" @click="draft.inputs.splice(ii, 1)">Remove input</button>
+      </div>
+    </section>
+
+    <header class="row">
+      <h2>Sectors</h2>
+      <span class="spacer" />
+      <button @click="addTarget">Add target</button>
+    </header>
+
+    <section v-for="t in draft.targets" :key="t.id" class="card panel">
+      <div class="cols">
+        <label>
+          Scope
+          <input v-model="t.scope" placeholder="org or owner/repo" />
+        </label>
+        <label>
+          Label
+          <input v-model="t.label" :placeholder="t.scope || 'Display name'" />
+        </label>
+      </div>
+
+      <h3>Claude account</h3>
+      <div class="row">
+        <label class="grow">
+          Config directory
+          <input v-model="t.claudeConfigDir" placeholder="~/.claude-work (empty = default ~/.claude)" />
+        </label>
+        <button class="align-end" @click="checkAccount(t)">Check login</button>
+      </div>
+      <div v-if="accounts[t.id]" class="account">
+        <template v-if="typeof accounts[t.id] === 'string'">{{ accounts[t.id] }}</template>
+        <template v-else-if="(accounts[t.id] as ClaudeAccount).loggedIn">
+          <span class="badge ok">logged in</span>
+          {{ (accounts[t.id] as ClaudeAccount).email }} · {{ (accounts[t.id] as ClaudeAccount).planTier || (accounts[t.id] as ClaudeAccount).subscriptionType || (accounts[t.id] as ClaudeAccount).authMethod }}
+        </template>
+        <template v-else><span class="badge bad">not logged in</span></template>
+        <div v-if="loginCmds[t.id]" class="muted login">
+          To log this directory in, run in a terminal: <code>{{ loginCmds[t.id] }}</code>
+        </div>
+      </div>
+
+      <h3>Local checkouts</h3>
+      <p class="muted small">
+        Each run gets a fresh worktree in the repo's worktree folder, detected from where its existing worktrees live. Repos
+        without a checkout here are cloned into Sentinel's own data folder on first use.
+      </p>
+      <div v-for="(co, repo) in t.repoPaths" :key="repo" class="checkout">
+        <div class="row">
+          <code class="repo-name">{{ repo }}</code>
+          <input v-model="co.path" class="grow" placeholder="~/dev/repo" />
+          <button class="danger" @click="delete t.repoPaths[repo]">Remove</button>
+        </div>
+        <div class="cols">
+          <label>
+            Worktree folder
+            <input v-model="co.worktreeDir" placeholder="auto: where its worktrees live, else .worktrees/" />
+          </label>
+          <label>
+            Setup command
+            <input v-model="co.setup" placeholder="e.g. bin/setup" />
+          </label>
+          <label>
+            Teardown command
+            <input v-model="co.teardown" placeholder="e.g. bin/teardown" />
+          </label>
+        </div>
+      </div>
+      <div class="row">
+        <input v-model="repoDraft(t).repo" placeholder="owner/repo" class="repo-name" />
+        <input v-model="repoDraft(t).path" placeholder="~/dev/repo" class="grow" @keydown.enter="addRepoPath(t)" />
+        <button @click="addRepoPath(t)">Add</button>
+      </div>
+
+      <h3>Open issue views</h3>
+      <p class="muted small">
+        Sections for the open issues that matter here, e.g. Epics in a project's "Backlog" status. When a target has views,
+        they replace "Unassigned issues".
+      </p>
+      <div class="row">
+        <button @click="t.views.push(newView())">Add view</button>
+        <button :disabled="!t.scope" @click="loadMeta(t)">Load types &amp; projects from GitHub</button>
+        <span v-if="typeof metas[t.id] === 'string'" class="muted small">{{ metas[t.id] }}</span>
+      </div>
+      <div v-for="(v, vi) in t.views" :key="v.id" class="view">
+        <div class="cols">
+          <label>
+            Title
+            <input v-model="v.title" placeholder="Epics in Backlog" />
+          </label>
+          <label>
+            Assignee
+            <select v-model="v.assignee">
+              <option value="any">Anyone or nobody</option>
+              <option value="none">Unassigned</option>
+              <option value="me">Assigned to me</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="field">
+          <span class="field-label">Issue types</span>
+          <div v-if="meta(t)?.issueTypes.length" class="chips">
+            <label v-for="ty in meta(t)!.issueTypes" :key="ty" class="chip" :class="{ on: v.issueTypes.includes(ty) }">
+              <input type="checkbox" :checked="v.issueTypes.includes(ty)" @change="toggle(v.issueTypes, ty)" />
+              {{ ty }}
+            </label>
+          </div>
+          <input
+            v-else
+            :value="v.issueTypes.join(', ')"
+            placeholder="Epic, Bug (any type when empty)"
+            @change="v.issueTypes = list(($event.target as HTMLInputElement).value)"
+          />
+        </div>
+
+        <div class="cols">
+          <label>
+            Project
+            <select v-if="meta(t)" :value="v.project ?? ''" @change="setProject(v, ($event.target as HTMLSelectElement).value)">
+              <option value="">Any (no project filter)</option>
+              <option v-for="p in meta(t)!.projects" :key="p.number" :value="p.number">#{{ p.number }} {{ p.title }}</option>
+            </select>
+            <input v-else v-model.number="v.project" type="number" min="1" placeholder="Project number" />
+          </label>
+          <label>
+            Extra search qualifiers
+            <input v-model="v.extra" placeholder="label:backend -label:blocked" />
+          </label>
+        </div>
+
+        <div v-if="v.project" class="field">
+          <span class="field-label">Project status (any when none picked)</span>
+          <div v-if="projectStatuses(t, v).length" class="chips">
+            <label v-for="st in projectStatuses(t, v)" :key="st" class="chip" :class="{ on: v.statuses.includes(st) }">
+              <input type="checkbox" :checked="v.statuses.includes(st)" @change="toggle(v.statuses, st)" />
+              {{ st }}
+            </label>
+          </div>
+          <input
+            v-else
+            :value="v.statuses.join(', ')"
+            placeholder="Backlog, In Progress"
+            @change="v.statuses = list(($event.target as HTMLInputElement).value)"
+          />
+        </div>
+
+        <div class="row">
+          <span class="spacer" />
+          <button :disabled="vi === 0" title="Move up" @click="t.views.splice(vi - 1, 0, ...t.views.splice(vi, 1))">↑</button>
+          <button class="danger" @click="t.views.splice(vi, 1)">Remove view</button>
+        </div>
+      </div>
+
+      <h3>Remote control</h3>
+      <div class="cols">
+        <label>
+          Comment trigger
+          <input v-model="t.trigger" placeholder="/claude" />
+        </label>
+        <label>
+          Allowed GitHub users
+          <input
+            :value="t.allowedUsers.join(', ')"
+            placeholder="empty = only you"
+            @change="t.allowedUsers = list(($event.target as HTMLInputElement).value)"
+          />
+        </label>
+      </div>
+      <div class="row toggles">
+        <label class="check"><input v-model="t.watchComments" type="checkbox" /> Run on trigger comments</label>
+        <label class="check"><input v-model="t.notifyNewItems" type="checkbox" /> Notify on new issues and PRs</label>
+      </div>
+
+      <h3>Run permissions</h3>
+      <div class="cols">
+        <label>
+          Permission mode
+          <select v-model="t.permissionMode">
+            <option v-for="m in permissionModes" :key="m" :value="m">{{ m }}</option>
+          </select>
+        </label>
+        <label>
+          Model
+          <input v-model="t.model" placeholder="default" />
+        </label>
+      </div>
+      <label>
+        Allowed tools
+        <textarea
+          :value="t.allowedTools.join('\n')"
+          rows="3"
+          placeholder="Bash(gh *)&#10;Bash(git *)&#10;Bash(npm test *)"
+          @change="t.allowedTools = lines(($event.target as HTMLTextAreaElement).value)"
+        />
+      </label>
+      <p class="muted small">
+        Headless runs cannot ask for approval: a tool call that is not allowed fails. Allow what the target's runs need (tests, gh,
+        git push) rather than reaching for bypassPermissions.
+      </p>
+
+      <div class="row">
+        <span class="spacer" />
+        <button class="danger" @click="removeTarget(t)">Remove target</button>
+      </div>
+    </section>
+  </div>
+</template>
+
+<style scoped>
+.page {
+  padding: 20px 24px 60px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 920px;
+}
+
+h1 {
+  margin: 0;
+  font-size: 26px;
+  color: #eafcff;
+  text-shadow: 0 0 14px rgb(62 230 255 / 35%);
+}
+
+h2 {
+  margin: 0;
+  font-size: 15px;
+  color: var(--accent);
+}
+
+h3 {
+  margin: 10px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid rgb(62 230 255 / 8%);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent-dim);
+  letter-spacing: 0.16em;
+}
+
+h3::before {
+  content: "// ";
+}
+
+p {
+  margin: 0;
+}
+
+.small {
+  font-size: 12px;
+}
+
+.card {
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+
+label input,
+label select,
+label textarea {
+  color: var(--text);
+  font-size: 14px;
+}
+
+label.check {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+  font-size: 14px;
+  text-transform: none;
+  letter-spacing: 0.02em;
+}
+
+.cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px;
+}
+
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.align-end {
+  align-self: flex-end;
+}
+
+.toggles {
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.account {
+  font-size: 13px;
+}
+
+.login {
+  margin-top: 6px;
+}
+
+.login code {
+  user-select: all;
+}
+
+.add-input {
+  width: auto;
+}
+
+.src-tag {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+  border: 1px solid var(--accent-dim);
+  padding: 2px 6px;
+}
+
+.label-input {
+  font-family: var(--font-ui);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ok);
+}
+
+.status.bad {
+  color: var(--bad);
+}
+
+.status .dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentcolor;
+  box-shadow: 0 0 8px currentcolor;
+  flex: none;
+}
+
+.wide {
+  grid-column: span 2;
+}
+
+.header-name {
+  width: 180px;
+  flex: none;
+}
+
+.mapping {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.test {
+  border: 1px dashed var(--border-strong);
+  padding: 10px 12px;
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ok-line {
+  color: var(--ok);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.preview {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.view {
+  border: 1px dashed var(--border-strong);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: rgb(3 8 16 / 60%);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.field-label {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chip {
+  text-transform: none;
+  letter-spacing: 0.02em;
+  flex-direction: row;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  color: var(--text);
+  border: 1px solid var(--border);
+  padding: 2px 10px 2px 6px;
+  cursor: pointer;
+}
+
+.chip.on {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.checkout {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px dashed var(--border-strong);
+  background: rgb(3 8 16 / 60%);
+}
+
+.repo-name {
+  width: 220px;
+  flex: none;
+}
+
+.repo code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+</style>
