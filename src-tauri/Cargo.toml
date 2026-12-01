@@ -1,0 +1,44 @@
+[package]
+name = "sentinel"
+version = "0.1.0"
+description = "Watches GitHub orgs and repos and runs Claude Code on them"
+authors = ["Marten Klitzke"]
+license = "MIT"
+repository = "https://github.com/mortik/sentinel"
+edition = "2024"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[lib]
+# The `_lib` suffix may seem redundant but it is necessary
+# to make the lib name unique and wouldn't conflict with the bin name.
+# This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
+name = "sentinel_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1.54.1", features = ["full"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls", "query"] }
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+chrono = { version = "0.4.45", features = ["serde"] }
+anyhow = "1.0.105"
+uuid = { version = "1.29.3", features = ["v4"] }
+tauri-plugin-notification = "2.8.1"
+tokio-tungstenite = { version = "0.30.0", features = ["rustls-tls-webpki-roots"] }
+futures-util = { version = "0.3.34", default-features = false, features = ["sink", "std"] }
+
+
+# Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true
