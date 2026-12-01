@@ -49,6 +49,32 @@ onMounted(async () => {
 });
 onUnmounted(() => unlistenStatus?.());
 
+const newParam = reactive<Record<string, string>>({});
+
+function addParam(input: Input) {
+  const name = newParam[input.id]?.trim().replace(/[{}\s]/g, "");
+  if (!name || input.source.kind !== "feed" || input.source.params.some((p) => p.name === name)) return;
+  input.source.params.push({ name, value: "" });
+  newParam[input.id] = "";
+}
+
+// "appId" reads as "App ID", "orgSlug" as "Org slug".
+function paramLabel(name: string) {
+  const words = name.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").trim().split(" ");
+  return words
+    .map((w, i) => (/^id$/i.test(w) ? "ID" : i === 0 ? w.charAt(0).toUpperCase() + w.slice(1) : w.toLowerCase()))
+    .join(" ");
+}
+
+const PARAM_HINTS: Record<string, string> = {
+  appId: "The 24-character id after /sites/ in the app's URL",
+  orgSlug: "The part before /sites/ in the app's URL",
+};
+
+function paramPlaceholder(name: string) {
+  return PARAM_HINTS[name] ?? `Used wherever {${name}} appears`;
+}
+
 function addInput(key: string) {
   const preset = inputPresets.find((p) => p.key === key);
   if (preset) draft.inputs.push(preset.make());
@@ -335,6 +361,25 @@ async function save() {
           comes back as unread, even after you marked it done. That suits error incidents that recur.
         </p>
         <div class="cols">
+          <label>
+            Token
+            <input v-model="input.source.token" type="password" placeholder="Used wherever {token} appears below" />
+          </label>
+          <label v-for="(p, pi) in input.source.params" :key="pi" class="param">
+            <span class="row">
+              {{ paramLabel(p.name) }}
+              <span class="spacer" />
+              <code class="muted">{{ "{" + p.name + "}" }}</code>
+              <button class="link-btn" title="Remove parameter" @click.prevent="input.source.params.splice(pi, 1)">✕</button>
+            </span>
+            <input v-model="p.value" :placeholder="paramPlaceholder(p.name)" />
+          </label>
+        </div>
+        <div class="row">
+          <input v-model="newParam[input.id]" class="param-name" placeholder="parameter name, e.g. projectId" @keydown.enter.prevent="addParam(input)" />
+          <button :disabled="!newParam[input.id]?.trim()" @click="addParam(input)">Add parameter</button>
+        </div>
+        <div class="cols">
           <label class="wide">
             URL
             <input v-model="input.source.url" placeholder="https://example.com/api/items?state=open" />
@@ -354,10 +399,6 @@ async function save() {
         <label v-if="input.source.method === 'POST'">
           Request body (JSON)
           <textarea v-model="input.source.body" rows="6" spellcheck="false" />
-        </label>
-        <label>
-          Token
-          <input v-model="input.source.token" type="password" placeholder="Used wherever {token} appears below" />
         </label>
         <div class="field">
           <span class="field-label">Headers</span>
@@ -815,6 +856,28 @@ label.check {
   letter-spacing: 0;
   font-weight: 500;
   color: var(--muted);
+}
+
+.param > .row {
+  gap: 6px;
+}
+
+.param code {
+  font-size: 11px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.link-btn {
+  border: none;
+  background: none;
+  padding: 0 2px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.param-name {
+  max-width: 280px;
 }
 
 .add-input {

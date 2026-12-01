@@ -66,13 +66,32 @@ fn percent_encode(s: &str) -> String {
         .collect()
 }
 
-/// Fills `{token}` in the request parts: URL-encoded in the URL, JSON-escaped
-/// in the body, verbatim in headers.
+/// `{token}` and every parameter, by name.
+fn substitutions(cfg: &FeedConfig) -> Vec<(String, String)> {
+    let mut subs = vec![("{token}".to_string(), cfg.token.trim().to_string())];
+    for p in cfg.params.iter().filter(|p| !p.name.trim().is_empty()) {
+        subs.push((format!("{{{}}}", p.name.trim()), p.value.trim().to_string()));
+    }
+    subs
+}
+
+fn fill(text: &str, subs: &[(String, String)], encode: impl Fn(&str) -> String) -> String {
+    subs.iter().fold(text.to_string(), |acc, (key, value)| {
+        acc.replace(key, &encode(value))
+    })
+}
+
+fn json_escape(value: &str) -> String {
+    let quoted = serde_json::to_string(value).unwrap_or_default();
+    quoted[1..quoted.len() - 1].to_string()
+}
+
+/// Fills `{token}` and the parameters into the request parts: URL-encoded in
+/// the URL, JSON-escaped in the body, verbatim in headers.
 pub fn with_token(cfg: &FeedConfig) -> (String, String, Vec<(String, String)>) {
-    let token = cfg.token.trim();
-    let json_token = serde_json::to_string(token).unwrap_or_default();
-    let url = cfg.url.trim().replace("{token}", &percent_encode(token));
-    let body = cfg.body.replace("{token}", json_token.trim_matches('"'));
+    let subs = substitutions(cfg);
+    let url = fill(cfg.url.trim(), &subs, percent_encode);
+    let body = fill(&cfg.body, &subs, json_escape);
     let headers = cfg
         .headers
         .iter()
@@ -80,7 +99,7 @@ pub fn with_token(cfg: &FeedConfig) -> (String, String, Vec<(String, String)>) {
         .map(|h| {
             (
                 h.name.trim().to_string(),
-                h.value.trim().replace("{token}", token),
+                fill(h.value.trim(), &subs, str::to_string),
             )
         })
         .collect();
@@ -134,6 +153,9 @@ pub async fn fetch(input: &Input, cfg: &FeedConfig) -> Result<Vec<InboxItem>> {
             ),
         })?;
     let now = chrono::Utc::now().to_rfc3339();
+    // Parameters first, so the item's own `{field}` placeholders stay for render.
+    let params: Vec<(String, String)> = substitutions(cfg).into_iter().skip(1).collect();
+    let link_template = fill(cfg.url_template.trim(), &params, percent_encode);
     Ok(list
         .iter()
         .filter_map(|it| {
@@ -143,7 +165,7 @@ pub async fn fetch(input: &Input, cfg: &FeedConfig) -> Result<Vec<InboxItem>> {
                 .or_else(|| title.clone())
                 .unwrap_or_default();
             let url = field(it, &cfg.url_field).or_else(|| {
-                (!cfg.url_template.trim().is_empty()).then(|| render(cfg.url_template.trim(), it))
+                (!cfg.url_template.trim().is_empty()).then(|| render(&link_template, it))
             });
             Some(
                 NewItem {
@@ -185,6 +207,43 @@ mod tests {
         );
         assert_eq!(field(&v, "{missing}"), None);
         assert_eq!(field(&v, ""), None);
+    }
+
+    #[test]
+    fn params_fill_request_and_link() {
+        let cfg = FeedConfig {
+            url: "https://x.test/graphql?token={token}".into(),
+            token: "secret".into(),
+            body: r#"{"variables":{"appId":"{appId}"}}"#.into(),
+            params: vec![
+                crate::config::Header {
+                    name: "appId".into(),
+                    value: "5f1a".into(),
+                },
+                crate::config::Header {
+                    name: "orgSlug".into(),
+                    value: "my org".into(),
+                },
+            ],
+            ..Default::default()
+        };
+        let (url, body, _) = with_token(&cfg);
+        assert_eq!(url, "https://x.test/graphql?token=secret");
+        assert_eq!(
+            serde_json::from_str::<Value>(&body).unwrap()["variables"]["appId"],
+            "5f1a"
+        );
+
+        let params: Vec<(String, String)> = substitutions(&cfg).into_iter().skip(1).collect();
+        let link = fill(
+            "https://x.test/{orgSlug}/sites/{appId}/incidents/{number}",
+            &params,
+            percent_encode,
+        );
+        assert_eq!(
+            render(&link, &json!({ "number": 42 })),
+            "https://x.test/my%20org/sites/5f1a/incidents/42"
+        );
     }
 
     #[test]

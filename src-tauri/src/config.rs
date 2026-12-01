@@ -110,6 +110,10 @@ pub struct FeedConfig {
     /// Substituted for `{token}` in the URL, header values and body, so the
     /// secret has one masked field however the API wants it sent.
     pub token: String,
+    /// Named values filled in as `{name}` wherever the token is, and in the
+    /// link template, so an id an API needs is a field rather than an edit to
+    /// the request body.
+    pub params: Vec<Header>,
     /// GET or POST; POST sends `body` as JSON, which covers GraphQL APIs.
     pub method: String,
     pub body: String,
@@ -134,6 +138,7 @@ impl Default for FeedConfig {
         Self {
             url: String::new(),
             token: String::new(),
+            params: Vec::new(),
             method: "GET".into(),
             body: String::new(),
             headers: Vec::new(),

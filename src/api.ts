@@ -83,6 +83,7 @@ export interface FeedSource {
   kind: "feed";
   url: string;
   token: string;
+  params: { name: string; value: string }[];
   headers: { name: string; value: string }[];
   itemsPath: string;
   idField: string;
@@ -341,6 +342,7 @@ export function newFeedSource(): FeedSource {
     kind: "feed",
     url: "",
     token: "",
+    params: [],
     headers: [],
     itemsPath: "items",
     idField: "id",
@@ -399,8 +401,12 @@ export const inputPresets: { key: string; label: string; make: () => Input }[] =
       baseInput("AppSignal", {
         ...newFeedSource(),
         url: "https://appsignal.com/graphql?token={token}",
+        params: [
+          { name: "appId", value: "" },
+          { name: "orgSlug", value: "" },
+        ],
         method: "POST",
-        body: JSON.stringify({ query: appsignalQuery, variables: { appId: "APP_ID", limit: 50, state: "OPEN" } }, null, 2),
+        body: JSON.stringify({ query: appsignalQuery, variables: { appId: "{appId}", limit: 50, state: "OPEN" } }, null, 2),
         itemsPath: "data.app.exceptionIncidents",
         idField: "number",
         titleField: "{exceptionName}",
@@ -408,7 +414,7 @@ export const inputPresets: { key: string; label: string; make: () => Input }[] =
         authorField: "",
         createdField: "lastOccurredAt",
         urlField: "",
-        urlTemplate: "https://appsignal.com/ORG_SLUG/sites/APP_ID/exceptions/incidents/{number}",
+        urlTemplate: "https://appsignal.com/{orgSlug}/sites/{appId}/exceptions/incidents/{number}",
         revisionField: "count",
       }),
   },
