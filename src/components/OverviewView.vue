@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { api, on, timeAgo, type Config, type Item, type Overview, type Run, type Target } from "../api";
+import { api, on, timeAgo, type Config, type ErrorIncident, type Item, type Overview, type Run, type Target } from "../api";
 import TodoPanel from "./TodoPanel.vue";
 
 const props = defineProps<{ target: Target; config: Config }>();
@@ -76,6 +76,20 @@ function ask(item: Item | null) {
   startError.value = null;
   const repo = item?.repo ?? (props.target.scope.includes("/") ? props.target.scope : Object.keys(props.target.repoPaths)[0] ?? "");
   asking.value = { item, repo, prompt: "" };
+}
+
+function investigate(incident: ErrorIncident) {
+  ask(null);
+  if (!asking.value) return;
+  asking.value.prompt = [
+    `Investigate AppSignal incident #${incident.number}: ${incident.name}${incident.message ? ` — ${incident.message}` : ""}.`,
+    incident.action ? `It happens in ${incident.action} (${incident.namespace ?? "unknown namespace"}).` : "",
+    `It occurred ${incident.inDeploy} times since the current deploy${incident.new ? ", which introduced it" : ""}.`,
+    incident.url ? `AppSignal: ${incident.url}` : "",
+    "Find the cause in the code and propose a fix; open a draft PR if the fix is clear.",
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 async function start() {
@@ -177,6 +191,41 @@ onUnmounted(() => unlisten?.());
     <div v-if="error" class="error">{{ error }}</div>
 
     <div class="grid">
+      <section v-if="overview?.errors || overview?.errorsError" class="card panel">
+        <header class="row card-head">
+          <h2>Errors this release</h2>
+          <span class="count" :class="{ zero: !overview.errors?.incidents.length }">
+            [{{ String(overview.errors?.incidents.length ?? 0).padStart(2, "0") }}]
+          </span>
+          <span class="spacer" />
+          <span v-if="overview.errors" class="muted small hint">
+            deploy {{ overview.errors.shortRevision }} · T-{{ timeAgo(overview.errors.deployedAt) }}
+          </span>
+        </header>
+        <p v-if="overview.errorsError" class="error view-error">{{ overview.errorsError }}</p>
+        <p v-else-if="!overview.errors?.incidents.length" class="none hud-label">
+          // No errors since deploy {{ overview.errors?.shortRevision }}
+        </p>
+        <ul v-else>
+          <li v-for="e in overview.errors!.incidents" :key="e.number" class="item">
+            <div class="item-main" role="link" tabindex="0" @click="e.url && openUrl(e.url)" @keydown.enter="e.url && openUrl(e.url)">
+              <div class="title">
+                <span class="kind err">ERR</span>
+                {{ e.name }}<span v-if="e.message" class="muted err-message"> · {{ e.message }}</span>
+              </div>
+              <div class="meta muted">
+                <span class="mono">#{{ e.number }}</span> · {{ e.inDeploy }}× this deploy · {{ e.total }} total
+                <template v-if="e.action"> · {{ e.action }}</template>
+                <span v-if="e.new" class="badge bad">new</span>
+                <span v-if="e.state === 'WIP'" class="badge warn">in progress</span>
+                <span v-else-if="e.state === 'CLOSED'" class="badge">closed</span>
+                <span v-if="e.namespace" class="badge">{{ e.namespace }}</span>
+              </div>
+            </div>
+            <button class="ask-btn" title="Start a Claude run to investigate this error" @click="investigate(e)">Claude</button>
+          </li>
+        </ul>
+      </section>
       <TodoPanel :config="config" :target-id="target.id" compact @run-started="(r) => emit('run-started', r)" />
       <section v-for="s in sections" :key="s.key" class="card panel">
         <header class="row card-head">
@@ -385,6 +434,14 @@ ul {
 
 .kind.pr {
   color: var(--ok);
+}
+
+.kind.err {
+  color: var(--bad);
+}
+
+.err-message {
+  font-weight: 500;
 }
 
 .kind.issue {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, reactive, ref } from "vue";
+import { computed, onMounted, onUnmounted, reactive, ref } from "vue";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import {
   api,
@@ -50,6 +50,10 @@ onMounted(async () => {
 onUnmounted(() => unlistenStatus?.());
 
 const newParam = reactive<Record<string, string>>({});
+
+const appsignalInputs = computed(() =>
+  draft.inputs.filter((i) => i.source.kind === "feed" && i.source.url.includes("appsignal.com")),
+);
 
 function addParam(input: Input) {
   const name = newParam[input.id]?.trim().replace(/[{}\s]/g, "");
@@ -507,6 +511,19 @@ async function save() {
           </p>
         </template>
       </template>
+
+      <h3>Errors</h3>
+      <label>
+        Errors from
+        <select v-model="t.appsignalInputId">
+          <option :value="null">None</option>
+          <option v-for="i in appsignalInputs" :key="i.id" :value="i.id">{{ i.label }}</option>
+        </select>
+      </label>
+      <p class="muted small">
+        Shows the AppSignal errors of the current deploy on this sector's dashboard, using that input's token and app id. Add an
+        "AppSignal errors" input under Inputs first.
+      </p>
 
       <h3>Claude account</h3>
       <div class="row">

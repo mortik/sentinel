@@ -243,6 +243,9 @@ pub struct Target {
     pub views: Vec<IssueView>,
     /// For an org sector: only these `owner/repo`s. Empty = every repo.
     pub repos: Vec<String>,
+    /// An AppSignal feed input whose credentials show this sector's errors
+    /// for the current deploy on its dashboard.
+    pub appsignal_input_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -332,6 +335,7 @@ impl Default for Target {
             notify_new_items: true,
             views: Vec::new(),
             repos: Vec::new(),
+            appsignal_input_id: None,
         }
     }
 }

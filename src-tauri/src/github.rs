@@ -94,6 +94,8 @@ pub struct Overview {
     pub unassigned: Vec<Item>,
     pub views: Vec<ViewResult>,
     pub next_release: Vec<NextRelease>,
+    pub errors: Option<crate::appsignal::ReleaseErrors>,
+    pub errors_error: Option<String>,
     pub fetched_at: String,
 }
 
@@ -329,6 +331,8 @@ impl Gh {
             unassigned: parse_search(&data["unassigned"]),
             views: Vec::new(),
             next_release: Vec::new(),
+            errors: None,
+            errors_error: None,
             fetched_at: chrono::Utc::now().to_rfc3339(),
         })
     }

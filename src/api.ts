@@ -22,6 +22,7 @@ export interface Target {
   notifyNewItems: boolean;
   views: IssueView[];
   repos: string[];
+  appsignalInputId: string | null;
 }
 
 export interface Checkout {
@@ -218,7 +219,31 @@ export interface Overview {
   unassigned: Item[];
   views: ViewResult[];
   nextRelease: NextRelease[];
+  errors: ReleaseErrors | null;
+  errorsError: string | null;
   fetchedAt: string;
+}
+
+export interface ErrorIncident {
+  number: number;
+  name: string;
+  message: string | null;
+  state: string;
+  inDeploy: number;
+  total: number;
+  new: boolean;
+  lastOccurredAt: string | null;
+  namespace: string | null;
+  action: string | null;
+  url: string | null;
+}
+
+export interface ReleaseErrors {
+  revision: string;
+  shortRevision: string;
+  deployedAt: string;
+  exceptionCount: number;
+  incidents: ErrorIncident[];
 }
 
 export interface NextRelease {
@@ -321,6 +346,7 @@ export function newTarget(): Target {
     notifyNewItems: true,
     views: [],
     repos: [],
+    appsignalInputId: null,
   };
 }
 

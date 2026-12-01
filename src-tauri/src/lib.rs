@@ -1,3 +1,4 @@
+mod appsignal;
 mod config;
 mod db;
 mod github;
@@ -50,7 +51,30 @@ async fn get_viewer(state: State<'_, Shared>) -> CmdResult<String> {
 async fn get_overview(state: State<'_, Shared>, target_id: String) -> CmdResult<Overview> {
     let target = state.require_target(&target_id).map_err(err)?;
     let gh = state.gh().await.map_err(|e| format!("{e:#}"))?;
-    gh.overview(&target).await.map_err(|e| format!("{e:#}"))
+    let feed = target.appsignal_input_id.as_deref().and_then(|id| {
+        state
+            .config()
+            .inputs
+            .into_iter()
+            .find(|i| i.id == id)
+            .and_then(|i| match i.source {
+                config::InputSource::Feed(f) => Some(f),
+                _ => None,
+            })
+    });
+    let (overview, errors) = tokio::join!(gh.overview(&target), async {
+        match &feed {
+            Some(f) => Some(appsignal::release_errors(f).await),
+            None => None,
+        }
+    });
+    let mut overview = overview.map_err(|e| format!("{e:#}"))?;
+    match errors {
+        Some(Ok(errors)) => overview.errors = errors,
+        Some(Err(e)) => overview.errors_error = Some(format!("{e:#}")),
+        None => {}
+    }
+    Ok(overview)
 }
 
 #[tauri::command]

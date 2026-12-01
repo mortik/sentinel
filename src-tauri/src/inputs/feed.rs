@@ -55,7 +55,7 @@ pub fn field(item: &Value, spec: &str) -> Option<String> {
     }
 }
 
-fn percent_encode(s: &str) -> String {
+pub(crate) fn percent_encode(s: &str) -> String {
     s.bytes()
         .map(|b| match b {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
@@ -67,7 +67,7 @@ fn percent_encode(s: &str) -> String {
 }
 
 /// `{token}` and every parameter, by name.
-fn substitutions(cfg: &FeedConfig) -> Vec<(String, String)> {
+pub(crate) fn substitutions(cfg: &FeedConfig) -> Vec<(String, String)> {
     let mut subs = vec![("{token}".to_string(), cfg.token.trim().to_string())];
     for p in cfg.params.iter().filter(|p| !p.name.trim().is_empty()) {
         subs.push((format!("{{{}}}", p.name.trim()), p.value.trim().to_string()));
@@ -75,7 +75,11 @@ fn substitutions(cfg: &FeedConfig) -> Vec<(String, String)> {
     subs
 }
 
-fn fill(text: &str, subs: &[(String, String)], encode: impl Fn(&str) -> String) -> String {
+pub(crate) fn fill(
+    text: &str,
+    subs: &[(String, String)],
+    encode: impl Fn(&str) -> String,
+) -> String {
     subs.iter().fold(text.to_string(), |acc, (key, value)| {
         acc.replace(key, &encode(value))
     })
