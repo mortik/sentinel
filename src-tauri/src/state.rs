@@ -1,0 +1,125 @@
+use crate::config::{self, Config, Target};
+use crate::db::Db;
+use crate::github::{self, Gh};
+use anyhow::{Result, anyhow};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, RwLock};
+use tauri::{AppHandle, Emitter};
+use tauri_plugin_notification::NotificationExt;
+use tokio::sync::{Mutex, Notify, oneshot};
+
+pub type Shared = Arc<AppState>;
+
+pub struct AppState {
+    pub app: AppHandle,
+    pub data_dir: PathBuf,
+    config_path: PathBuf,
+    config: RwLock<Config>,
+    pub db: Db,
+    pub stoppers: Mutex<HashMap<String, oneshot::Sender<()>>>,
+    pub poke: Notify,
+    pub inputs_poke: Notify,
+    pub input_status: std::sync::Mutex<HashMap<String, crate::inputs::InputStatus>>,
+    gh: Mutex<Option<(Gh, String)>>,
+}
+
+impl AppState {
+    pub fn new(app: AppHandle, config_dir: PathBuf, data_dir: PathBuf) -> Result<Self> {
+        let config_path = config_dir.join("config.json");
+        Ok(Self {
+            app,
+            db: Db::open(&data_dir.join("state.sqlite"))?,
+            data_dir,
+            config: RwLock::new(config::load(&config_path)),
+            config_path,
+            stoppers: Mutex::new(HashMap::new()),
+            poke: Notify::new(),
+            inputs_poke: Notify::new(),
+            input_status: std::sync::Mutex::new(HashMap::new()),
+            gh: Mutex::new(None),
+        })
+    }
+
+    pub fn config(&self) -> Config {
+        self.config.read().unwrap().clone()
+    }
+
+    pub async fn save_config(&self, mut cfg: Config) -> Result<()> {
+        for t in &mut cfg.targets {
+            t.scope = t.scope.trim().trim_matches('/').to_string();
+            if t.label.trim().is_empty() {
+                t.label = t.scope.clone();
+            }
+        }
+        config::save(&self.config_path, &cfg)?;
+        *self.config.write().unwrap() = cfg;
+        *self.gh.lock().await = None;
+        self.poke.notify_one();
+        self.inputs_poke.notify_one();
+        Ok(())
+    }
+
+    pub fn target(&self, id: &str) -> Option<Target> {
+        self.config
+            .read()
+            .unwrap()
+            .targets
+            .iter()
+            .find(|t| t.id == id)
+            .cloned()
+    }
+
+    /// The most specific target covering a repo: a repo target wins over its org.
+    pub fn target_for_repo(&self, repo: &str) -> Option<Target> {
+        let cfg = self.config.read().unwrap();
+        cfg.targets
+            .iter()
+            .filter(|t| t.covers(repo))
+            .max_by_key(|t| t.is_repo())
+            .cloned()
+    }
+
+    async fn client(&self) -> Result<(Gh, String)> {
+        let mut guard = self.gh.lock().await;
+        if let Some(c) = guard.as_ref() {
+            return Ok(c.clone());
+        }
+        let token = github::resolve_token(self.config().github_token.as_deref()).await?;
+        let gh = Gh::new(token);
+        let viewer = gh.viewer().await?;
+        *guard = Some((gh.clone(), viewer.clone()));
+        Ok((gh, viewer))
+    }
+
+    pub async fn gh(&self) -> Result<Gh> {
+        Ok(self.client().await?.0)
+    }
+
+    pub async fn viewer(&self) -> Result<String> {
+        Ok(self.client().await?.1)
+    }
+
+    pub async fn gh_token(&self) -> Result<String> {
+        github::resolve_token(self.config().github_token.as_deref()).await
+    }
+
+    pub fn emit<S: serde::Serialize + Clone>(&self, event: &str, payload: S) {
+        let _ = self.app.emit(event, payload);
+    }
+
+    pub fn notify(&self, title: &str, body: &str) {
+        let _ = self
+            .app
+            .notification()
+            .builder()
+            .title(title)
+            .body(body)
+            .show();
+    }
+
+    pub fn require_target(&self, id: &str) -> Result<Target> {
+        self.target(id)
+            .ok_or_else(|| anyhow!("unknown target {id}"))
+    }
+}

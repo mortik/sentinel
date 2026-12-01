@@ -1,0 +1,274 @@
+mod config;
+mod db;
+mod github;
+mod inputs;
+mod poller;
+mod runner;
+mod state;
+mod telegram;
+
+use config::Config;
+use db::{InboxItem, Run, RunEvent, Source};
+use github::Overview;
+use runner::RunRequest;
+use serde_json::Value;
+use state::{AppState, Shared};
+use std::sync::Arc;
+use tauri::{Manager, State};
+
+type CmdResult<T> = Result<T, String>;
+
+fn err(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
+#[tauri::command]
+fn get_config(state: State<'_, Shared>) -> Config {
+    state.config()
+}
+
+#[tauri::command]
+async fn save_config(state: State<'_, Shared>, config: Config) -> CmdResult<Config> {
+    state.save_config(config).await.map_err(err)?;
+    Ok(state.config())
+}
+
+#[tauri::command]
+async fn get_viewer(state: State<'_, Shared>) -> CmdResult<String> {
+    state.viewer().await.map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+async fn get_overview(state: State<'_, Shared>, target_id: String) -> CmdResult<Overview> {
+    let target = state.require_target(&target_id).map_err(err)?;
+    let gh = state.gh().await.map_err(|e| format!("{e:#}"))?;
+    gh.overview(&target).await.map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+async fn owner_meta(state: State<'_, Shared>, owner: String) -> CmdResult<github::OwnerMeta> {
+    let gh = state.gh().await.map_err(|e| format!("{e:#}"))?;
+    gh.owner_meta(&owner).await.map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+fn list_inbox(state: State<'_, Shared>, include_done: bool) -> CmdResult<Vec<InboxItem>> {
+    state.db.list_inbox(include_done, 500).map_err(err)
+}
+
+#[tauri::command]
+fn set_inbox_state(
+    state: State<'_, Shared>,
+    ids: Vec<String>,
+    read: Option<bool>,
+    done: Option<bool>,
+) -> CmdResult<()> {
+    state.db.set_inbox_state(&ids, read, done).map_err(err)?;
+    state.emit("inbox-changed", ());
+    Ok(())
+}
+
+#[tauri::command]
+fn input_status(
+    state: State<'_, Shared>,
+) -> std::collections::HashMap<String, inputs::InputStatus> {
+    state.input_status.lock().unwrap().clone()
+}
+
+#[tauri::command]
+async fn test_input(
+    state: State<'_, Shared>,
+    input: config::Input,
+) -> CmdResult<inputs::TestResult> {
+    inputs::test(state.inner(), &input)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+fn list_runs(state: State<'_, Shared>) -> CmdResult<Vec<Run>> {
+    state.db.list_runs(100).map_err(err)
+}
+
+#[tauri::command]
+fn get_run_events(state: State<'_, Shared>, id: String) -> CmdResult<Vec<RunEvent>> {
+    state.db.events(&id).map_err(err)
+}
+
+#[tauri::command]
+async fn start_run(
+    state: State<'_, Shared>,
+    target_id: String,
+    repo: String,
+    number: Option<i64>,
+    prompt: String,
+) -> CmdResult<Run> {
+    let req = RunRequest {
+        target_id,
+        repo,
+        number,
+        prompt,
+        source: Source::Dashboard,
+        resume: None,
+    };
+    runner::start(state.inner().clone(), req)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+async fn reply_run(state: State<'_, Shared>, id: String, prompt: String) -> CmdResult<Run> {
+    let prev = state.db.get_run(&id).map_err(err)?.ok_or("unknown run")?;
+    let req = RunRequest {
+        target_id: prev.target_id.clone(),
+        repo: prev.repo.clone(),
+        number: prev.number,
+        prompt,
+        source: Source::Dashboard,
+        resume: Some(prev),
+    };
+    runner::start(state.inner().clone(), req)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+/// Adds rules to the run's sector and resumes the session so it can retry.
+#[tauri::command]
+async fn allow_and_continue(
+    state: State<'_, Shared>,
+    id: String,
+    rules: Vec<String>,
+) -> CmdResult<Run> {
+    let prev = state.db.get_run(&id).map_err(err)?.ok_or("unknown run")?;
+    let mut cfg = state.config();
+    let target = cfg
+        .targets
+        .iter_mut()
+        .find(|t| t.id == prev.target_id)
+        .ok_or("the run's sector no longer exists")?;
+    for rule in rules.iter().map(|r| r.trim()).filter(|r| !r.is_empty()) {
+        if !target.allowed_tools.iter().any(|t| t == rule) {
+            target.allowed_tools.push(rule.to_string());
+        }
+    }
+    state.save_config(cfg).await.map_err(err)?;
+    let req = RunRequest {
+        target_id: prev.target_id.clone(),
+        repo: prev.repo.clone(),
+        number: prev.number,
+        prompt: format!(
+            "These are allowed now: {}. Continue where you stopped.",
+            rules.join(", ")
+        ),
+        source: prev.source.clone(),
+        resume: Some(prev),
+    };
+    runner::start(state.inner().clone(), req)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+async fn stop_run(state: State<'_, Shared>, id: String) -> CmdResult<bool> {
+    Ok(runner::stop(state.inner(), &id).await)
+}
+
+#[tauri::command]
+async fn remove_worktree(state: State<'_, Shared>, id: String) -> CmdResult<()> {
+    let run = state.db.get_run(&id).map_err(err)?.ok_or("unknown run")?;
+    runner::remove_worktree(state.inner(), &run)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+fn poll_now(state: State<'_, Shared>) {
+    state.poke.notify_one();
+}
+
+/// `claude auth status --json` for the given config dir.
+#[tauri::command]
+async fn claude_account(state: State<'_, Shared>, config_dir: Option<String>) -> CmdResult<Value> {
+    let mut cmd = tokio::process::Command::new(state.config().claude_bin);
+    cmd.args(["auth", "status", "--json"]);
+    if let Some(dir) = config_dir.filter(|d| !d.trim().is_empty()) {
+        cmd.env("CLAUDE_CONFIG_DIR", config::expand_home(&dir));
+    }
+    let out = cmd.output().await.map_err(err)?;
+    serde_json::from_slice(&out.stdout)
+        .map_err(|_| String::from_utf8_lossy(&out.stderr).trim().to_string())
+}
+
+#[tauri::command]
+fn login_command(state: State<'_, Shared>, config_dir: String) -> String {
+    let bin = state.config().claude_bin;
+    let dir = config::expand_home(&config_dir)
+        .to_string_lossy()
+        .to_string();
+    if cfg!(windows) {
+        format!("$env:CLAUDE_CONFIG_DIR=\"{dir}\"; {bin} auth login")
+    } else {
+        format!("CLAUDE_CONFIG_DIR=\"{dir}\" {bin} auth login")
+    }
+}
+
+/// GUI launches on macOS/Linux get a minimal PATH; borrow the login shell's so
+/// `git`, `gh` and `claude` resolve the same way they do in a terminal.
+fn inherit_login_path() {
+    #[cfg(unix)]
+    {
+        let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
+        if let Ok(out) = std::process::Command::new(shell)
+            .args(["-l", "-c", "printf %s \"$PATH\""])
+            .output()
+        {
+            let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            if out.status.success() && !path.is_empty() {
+                // SAFETY: called once at startup before any other thread exists.
+                unsafe { std::env::set_var("PATH", path) };
+            }
+        }
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    inherit_login_path();
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
+        .setup(|app| {
+            let config_dir = app.path().app_config_dir()?;
+            let data_dir = app.path().app_data_dir()?;
+            let state: Shared =
+                Arc::new(AppState::new(app.handle().clone(), config_dir, data_dir)?);
+            app.manage(state.clone());
+            tauri::async_runtime::spawn(poller::run_loop(state.clone()));
+            tauri::async_runtime::spawn(inputs::run_loop(state.clone()));
+            tauri::async_runtime::spawn(telegram::run_loop(state));
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_config,
+            save_config,
+            get_viewer,
+            get_overview,
+            owner_meta,
+            list_inbox,
+            set_inbox_state,
+            input_status,
+            test_input,
+            list_runs,
+            get_run_events,
+            start_run,
+            reply_run,
+            allow_and_continue,
+            stop_run,
+            remove_worktree,
+            poll_now,
+            claude_account,
+            login_command,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}

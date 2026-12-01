@@ -1,0 +1,399 @@
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Config {
+    pub github_token: Option<String>,
+    pub claude_bin: String,
+    pub poll_interval_secs: u64,
+    pub comment_signature: String,
+    pub telegram: TelegramConfig,
+    pub targets: Vec<Target>,
+    pub inputs: Vec<Input>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            github_token: None,
+            claude_bin: "claude".into(),
+            poll_interval_secs: 60,
+            comment_signature: "🤖".into(),
+            telegram: TelegramConfig::default(),
+            targets: Vec::new(),
+            inputs: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Input {
+    pub id: String,
+    pub label: String,
+    pub enabled: bool,
+    pub notify: bool,
+    pub forward_telegram: bool,
+    /// Sector whose repos are offered when starting a Claude run from an item.
+    pub target_id: Option<String>,
+    pub source: InputSource,
+}
+
+impl Default for Input {
+    fn default() -> Self {
+        Self {
+            id: uuid::Uuid::new_v4().to_string(),
+            label: String::new(),
+            enabled: true,
+            notify: true,
+            forward_telegram: false,
+            target_id: None,
+            source: InputSource::Feed(FeedConfig::default()),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum InputSource {
+    Slack(SlackConfig),
+    Discord(DiscordConfig),
+    Feed(FeedConfig),
+}
+
+impl InputSource {
+    pub fn kind(&self) -> &'static str {
+        match self {
+            InputSource::Slack(_) => "slack",
+            InputSource::Discord(_) => "discord",
+            InputSource::Feed(_) => "feed",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct SlackConfig {
+    /// User token (xoxp-…): search.messages only works with one.
+    pub token: String,
+    /// Channel ids (C…) or names (#general).
+    pub channels: Vec<String>,
+    pub mentions: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct DiscordConfig {
+    pub bot_token: String,
+    /// Your Discord user id, for mention matching.
+    pub user_id: String,
+    pub channel_ids: Vec<String>,
+    pub mentions: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Header {
+    pub name: String,
+    pub value: String,
+}
+
+/// Any JSON endpoint that lists items, mapped onto inbox fields by dotted paths.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct FeedConfig {
+    pub url: String,
+    pub headers: Vec<Header>,
+    /// Path to the item array, e.g. `items` or `data.results`; empty = the response itself.
+    pub items_path: String,
+    pub id_field: String,
+    pub title_field: String,
+    pub body_field: String,
+    pub author_field: String,
+    pub created_field: String,
+    pub url_field: String,
+    /// Used when `url_field` is empty, e.g. `https://example.com/feedback/{id}`.
+    pub url_template: String,
+    pub interval_secs: u64,
+}
+
+impl Default for FeedConfig {
+    fn default() -> Self {
+        Self {
+            url: String::new(),
+            headers: Vec::new(),
+            items_path: "items".into(),
+            id_field: "id".into(),
+            title_field: "title".into(),
+            body_field: "body".into(),
+            author_field: "author".into(),
+            created_field: "createdAt".into(),
+            url_field: "url".into(),
+            url_template: String::new(),
+            interval_secs: 120,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct TelegramConfig {
+    pub enabled: bool,
+    pub bot_token: String,
+    pub allowed_chat_ids: Vec<i64>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(from = "CheckoutRepr", rename_all = "camelCase")]
+pub struct Checkout {
+    pub path: String,
+    /// Where run worktrees go; relative to the checkout or absolute. Empty = detect.
+    pub worktree_dir: String,
+    /// Run in each new worktree, e.g. `bin/setup`.
+    pub setup: String,
+    /// Run in a worktree before it is removed, e.g. `bin/teardown`.
+    pub teardown: String,
+}
+
+/// Older configs stored a checkout as a bare path string.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum CheckoutRepr {
+    Path(String),
+    #[serde(rename_all = "camelCase")]
+    Full {
+        path: String,
+        #[serde(default)]
+        worktree_dir: String,
+        #[serde(default)]
+        setup: String,
+        #[serde(default)]
+        teardown: String,
+    },
+}
+
+impl From<CheckoutRepr> for Checkout {
+    fn from(r: CheckoutRepr) -> Self {
+        match r {
+            CheckoutRepr::Path(path) => Checkout {
+                path,
+                ..Default::default()
+            },
+            CheckoutRepr::Full {
+                path,
+                worktree_dir,
+                setup,
+                teardown,
+            } => Checkout {
+                path,
+                worktree_dir,
+                setup,
+                teardown,
+            },
+        }
+    }
+}
+
+impl Checkout {
+    pub fn path_buf(&self) -> PathBuf {
+        expand_home(self.path.trim())
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Target {
+    pub id: String,
+    /// `owner` for a whole org/user, `owner/repo` for a single repository.
+    pub scope: String,
+    pub label: String,
+    pub claude_config_dir: Option<String>,
+    /// `owner/repo` → local checkout used as the base for run worktrees.
+    pub repo_paths: HashMap<String, Checkout>,
+    pub trigger: String,
+    /// GitHub logins allowed to trigger runs via comments. Empty = only the viewer.
+    pub allowed_users: Vec<String>,
+    pub permission_mode: String,
+    pub allowed_tools: Vec<String>,
+    pub model: Option<String>,
+    pub watch_comments: bool,
+    pub notify_new_items: bool,
+    /// Custom open-issue sections; when non-empty they replace "Unassigned issues".
+    pub views: Vec<IssueView>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct IssueView {
+    pub id: String,
+    pub title: String,
+    pub issue_types: Vec<String>,
+    /// ProjectV2 number under the scope's owner.
+    pub project: Option<u32>,
+    /// Project "Status" values to keep; empty = any status on that project.
+    pub statuses: Vec<String>,
+    /// "any", "me" or "none".
+    pub assignee: String,
+    /// Raw search qualifiers appended to the query, e.g. `label:backend`.
+    pub extra: String,
+}
+
+impl Default for IssueView {
+    fn default() -> Self {
+        Self {
+            id: uuid::Uuid::new_v4().to_string(),
+            title: String::new(),
+            issue_types: Vec::new(),
+            project: None,
+            statuses: Vec::new(),
+            assignee: "any".into(),
+            extra: String::new(),
+        }
+    }
+}
+
+impl IssueView {
+    pub fn search_query(&self, target: &Target) -> String {
+        let mut q = vec![
+            "is:open".to_string(),
+            "is:issue".into(),
+            target.search_qualifier(),
+            "archived:false".into(),
+        ];
+        let types: Vec<String> = self
+            .issue_types
+            .iter()
+            .map(|t| t.trim())
+            .filter(|t| !t.is_empty())
+            .map(|t| {
+                if t.contains(' ') {
+                    format!("\"{t}\"")
+                } else {
+                    t.to_string()
+                }
+            })
+            .collect();
+        if !types.is_empty() {
+            q.push(format!("type:{}", types.join(",")));
+        }
+        if let Some(n) = self.project {
+            q.push(format!("project:{}/{n}", target.owner()));
+        }
+        match self.assignee.as_str() {
+            "me" => q.push("assignee:@me".into()),
+            "none" => q.push("no:assignee".into()),
+            _ => {}
+        }
+        if !self.extra.trim().is_empty() {
+            q.push(self.extra.trim().to_string());
+        }
+        q.push("sort:updated-desc".into());
+        q.join(" ")
+    }
+}
+
+impl Default for Target {
+    fn default() -> Self {
+        Self {
+            id: uuid::Uuid::new_v4().to_string(),
+            scope: String::new(),
+            label: String::new(),
+            claude_config_dir: None,
+            repo_paths: HashMap::new(),
+            trigger: "/claude".into(),
+            allowed_users: Vec::new(),
+            permission_mode: "acceptEdits".into(),
+            allowed_tools: Vec::new(),
+            model: None,
+            watch_comments: true,
+            notify_new_items: true,
+            views: Vec::new(),
+        }
+    }
+}
+
+impl Target {
+    pub fn is_repo(&self) -> bool {
+        self.scope.contains('/')
+    }
+
+    pub fn owner(&self) -> &str {
+        self.scope.split('/').next().unwrap_or(&self.scope)
+    }
+
+    pub fn search_qualifier(&self) -> String {
+        if self.is_repo() {
+            format!("repo:{}", self.scope)
+        } else {
+            format!("org:{}", self.scope)
+        }
+    }
+
+    pub fn covers(&self, repo: &str) -> bool {
+        if self.is_repo() {
+            self.scope.eq_ignore_ascii_case(repo)
+        } else {
+            repo.split('/')
+                .next()
+                .is_some_and(|owner| owner.eq_ignore_ascii_case(&self.scope))
+        }
+    }
+
+    pub fn checkout(&self, repo: &str) -> Option<Checkout> {
+        self.repo_paths
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(repo))
+            .map(|(_, v)| v.clone())
+            .filter(|c| !c.path.trim().is_empty())
+    }
+
+    pub fn claude_dir(&self) -> Option<PathBuf> {
+        self.claude_config_dir
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .map(expand_home)
+    }
+
+    pub fn may_trigger(&self, login: &str, viewer: &str) -> bool {
+        if self.allowed_users.is_empty() {
+            login.eq_ignore_ascii_case(viewer)
+        } else {
+            self.allowed_users
+                .iter()
+                .any(|u| u.eq_ignore_ascii_case(login))
+        }
+    }
+}
+
+pub fn expand_home(p: &str) -> PathBuf {
+    if let Some(rest) = p.strip_prefix("~/")
+        && let Some(home) = std::env::home_dir()
+    {
+        return home.join(rest);
+    }
+    PathBuf::from(p)
+}
+
+pub fn load(path: &Path) -> Config {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+pub fn save(path: &Path, config: &Config) -> anyhow::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, serde_json::to_vec_pretty(config)?)?;
+    std::fs::rename(tmp, path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+    }
+    Ok(())
+}

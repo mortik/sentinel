@@ -1,0 +1,179 @@
+use crate::db::Source;
+use crate::runner::{self, MARKER, RunRequest};
+use crate::state::Shared;
+use crate::telegram;
+use anyhow::Result;
+use chrono::{DateTime, Duration, SecondsFormat, Utc};
+use std::path::Path;
+
+/// Search indexing lags behind writes; re-scan this window and rely on dedupe.
+const OVERLAP_SECS: i64 = 300;
+
+pub async fn run_loop(state: Shared) {
+    loop {
+        match poll_once(&state).await {
+            Ok(()) => state.emit("poll-done", Utc::now().to_rfc3339()),
+            Err(e) => state.emit("poll-error", format!("{e:#}")),
+        }
+        let secs = state.config().poll_interval_secs.max(15);
+        tokio::select! {
+            _ = tokio::time::sleep(std::time::Duration::from_secs(secs)) => {}
+            _ = state.poke.notified() => {}
+        }
+    }
+}
+
+/// Extracts the request from the first line that starts with the trigger.
+pub fn parse_trigger(body: &str, trigger: &str) -> Option<String> {
+    let trigger = trigger.trim();
+    if trigger.is_empty() {
+        return None;
+    }
+    let lines: Vec<&str> = body.lines().collect();
+    let idx = lines.iter().position(|l| {
+        l.trim_start()
+            .get(..trigger.len())
+            .is_some_and(|p| p.eq_ignore_ascii_case(trigger))
+    })?;
+    let first = lines[idx].trim_start()[trigger.len()..].trim();
+    let rest = lines[idx + 1..].join("\n");
+    let prompt = format!("{first}\n{rest}").trim().to_string();
+    Some(if prompt.is_empty() {
+        "Take a look at this and do what is needed.".into()
+    } else {
+        prompt
+    })
+}
+
+fn ts(dt: DateTime<Utc>) -> String {
+    dt.to_rfc3339_opts(SecondsFormat::Secs, true)
+}
+
+fn parse_ts(s: &str) -> Option<DateTime<Utc>> {
+    DateTime::parse_from_rfc3339(s)
+        .ok()
+        .map(|d| d.with_timezone(&Utc))
+}
+
+async fn poll_once(state: &Shared) -> Result<()> {
+    let cfg = state.config();
+    if cfg.targets.is_empty() {
+        return Ok(());
+    }
+    let gh = state.gh().await?;
+    let viewer = state.viewer().await?;
+    let started = Utc::now();
+
+    for target in &cfg.targets {
+        if target.scope.is_empty() || !(target.watch_comments || target.notify_new_items) {
+            continue;
+        }
+        let key = format!("since:{}", target.id);
+        let Some(since) = state.db.kv_get(&key)?.as_deref().and_then(parse_ts) else {
+            // First poll for this target: start from now, never act on history.
+            state.db.kv_set(&key, &ts(started))?;
+            continue;
+        };
+        let items = gh
+            .updated_since(
+                &target.search_qualifier(),
+                &ts(since - Duration::seconds(OVERLAP_SECS)),
+            )
+            .await?;
+
+        for item in items {
+            let created = parse_ts(&item.created_at);
+            if target.notify_new_items
+                && created.is_some_and(|c| c >= since)
+                && !item.author.eq_ignore_ascii_case(&viewer)
+                && state
+                    .db
+                    .mark_processed(&format!("item:{}#{}", item.repo, item.number))?
+            {
+                let kind = if item.kind == "pr" { "PR" } else { "issue" };
+                let title = format!("New {kind} in {}", item.repo);
+                let body = format!("#{} {} (by {})", item.number, item.title, item.author);
+                state.notify(&title, &body);
+                telegram::broadcast(state, &format!("{title}\n{body}\n{}", item.url)).await;
+                state.emit("new-item", item.clone());
+            }
+
+            if !target.watch_comments {
+                continue;
+            }
+            // A repo target overrides its org for trigger, account and checkout.
+            let effective = state
+                .target_for_repo(&item.repo)
+                .unwrap_or_else(|| target.clone());
+            if effective.id != target.id {
+                continue;
+            }
+            for c in &item.comments {
+                if c.body.contains(MARKER)
+                    || parse_ts(&c.created_at)
+                        .is_none_or(|t| t < since - Duration::seconds(OVERLAP_SECS))
+                {
+                    continue;
+                }
+                let Some(prompt) = parse_trigger(&c.body, &target.trigger) else {
+                    continue;
+                };
+                if !state.db.mark_processed(&format!("comment:{}", c.id))? {
+                    continue;
+                }
+                if !target.may_trigger(&c.author, &viewer) {
+                    continue;
+                }
+                let _ = gh.react(&item.repo, c.id, "eyes").await;
+                let resume = state
+                    .db
+                    .latest_run_for(&item.repo, item.number)?
+                    .filter(|r| r.worktree.as_deref().is_some_and(|w| Path::new(w).exists()));
+                runner::start(
+                    state.clone(),
+                    RunRequest {
+                        target_id: target.id.clone(),
+                        repo: item.repo.clone(),
+                        number: Some(item.number),
+                        prompt,
+                        source: Source::GithubComment {
+                            comment_url: c.url.clone(),
+                            author: c.author.clone(),
+                        },
+                        resume,
+                    },
+                )
+                .await?;
+            }
+        }
+        state.db.kv_set(&key, &ts(started))?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_trigger;
+
+    #[test]
+    fn trigger_on_first_line() {
+        assert_eq!(
+            parse_trigger("/claude fix the typo", "/claude").as_deref(),
+            Some("fix the typo")
+        );
+    }
+
+    #[test]
+    fn trigger_mid_body_keeps_following_lines() {
+        let body = "Thanks!\n/Claude review this\nfocus on tests";
+        assert_eq!(
+            parse_trigger(body, "/claude").as_deref(),
+            Some("review this\nfocus on tests")
+        );
+    }
+
+    #[test]
+    fn no_trigger() {
+        assert_eq!(parse_trigger("looks good", "/claude"), None);
+    }
+}

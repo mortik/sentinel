@@ -1,0 +1,739 @@
+use crate::config::{Target, expand_home};
+use crate::db::{self, Denial, Run, Source};
+use crate::state::Shared;
+use crate::telegram;
+use anyhow::{Context, Result, bail};
+use serde_json::Value;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::process::Command;
+use tokio::sync::oneshot;
+
+pub const MARKER: &str = "<!-- sentinel -->";
+
+pub struct RunRequest {
+    pub target_id: String,
+    pub repo: String,
+    pub number: Option<i64>,
+    pub prompt: String,
+    pub source: Source,
+    pub resume: Option<Run>,
+}
+
+pub async fn start(state: Shared, req: RunRequest) -> Result<Run> {
+    let target = state.require_target(&req.target_id)?;
+    let mut run = db::new_run(&target.id, &req.repo, req.number, &req.prompt, req.source);
+    if let Some(prev) = &req.resume {
+        run.worktree = prev.worktree.clone();
+        run.branch = prev.branch.clone();
+    }
+    state.db.insert_run(&run)?;
+    state.emit("run-updated", run.clone());
+
+    let (tx, rx) = oneshot::channel();
+    state.stoppers.lock().await.insert(run.id.clone(), tx);
+    let resume_session = req.resume.and_then(|r| r.session_id);
+    let st = state.clone();
+    let initial = run.clone();
+    tauri::async_runtime::spawn(async move {
+        let mut run = initial;
+        if let Err(e) = execute(&st, &target, &mut run, resume_session, rx).await {
+            log(&st, &run.id, "error", &format!("{e:#}"));
+            run.status = "failed".into();
+            run.result
+                .get_or_insert_with(|| format!("Run failed: {e:#}"));
+        }
+        run.finished_at = Some(chrono::Utc::now().to_rfc3339());
+        let _ = st.db.update_run(&run);
+        st.stoppers.lock().await.remove(&run.id);
+        st.emit("run-updated", run.clone());
+        deliver(&st, &run).await;
+    });
+    Ok(run)
+}
+
+pub async fn stop(state: &Shared, id: &str) -> bool {
+    match state.stoppers.lock().await.remove(id) {
+        Some(tx) => tx.send(()).is_ok(),
+        None => false,
+    }
+}
+
+fn log(state: &Shared, run_id: &str, kind: &str, text: &str) {
+    if let Ok(ev) = state.db.add_event(run_id, kind, text) {
+        state.emit("run-event", ev);
+    }
+}
+
+async fn git(dir: &Path, args: &[&str]) -> Result<String> {
+    let out = Command::new("git")
+        .current_dir(dir)
+        .args(args)
+        .output()
+        .await?;
+    if !out.status.success() {
+        bail!(
+            "git {}: {}",
+            args.join(" "),
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+async fn is_pr(state: &Shared, repo: &str, number: i64) -> bool {
+    let Ok(gh) = state.gh().await else {
+        return false;
+    };
+    let Some((owner, name)) = repo.split_once('/') else {
+        return false;
+    };
+    gh.graphql(
+        "query($o: String!, $n: String!, $num: Int!) { repository(owner: $o, name: $n) { issueOrPullRequest(number: $num) { __typename } } }",
+        serde_json::json!({ "o": owner, "n": name, "num": number }),
+    )
+    .await
+    .ok()
+    .and_then(|d| d.pointer("/repository/issueOrPullRequest/__typename").and_then(Value::as_str).map(|t| t == "PullRequest"))
+    .unwrap_or(false)
+}
+
+async fn prepare_worktree(
+    state: &Shared,
+    target: &Target,
+    run: &mut Run,
+    token: &str,
+) -> Result<PathBuf> {
+    if let Some(existing) = run
+        .worktree
+        .as_ref()
+        .map(PathBuf::from)
+        .filter(|p| p.exists())
+    {
+        return Ok(existing);
+    }
+    let checkout = target.checkout(&run.repo).unwrap_or_default();
+    let base = if checkout.path.trim().is_empty() {
+        managed_checkout(state, &run.repo, &run.id, token).await?
+    } else {
+        checkout.path_buf()
+    };
+    let root = worktree_root(&base, &checkout.worktree_dir).await;
+    std::fs::create_dir_all(&root)?;
+    let path = root.join(format!("sentinel-{}", run.id));
+    let path_s = path.to_string_lossy().to_string();
+    let _ = git(&base, &["fetch", "--quiet", "origin"]).await;
+    let start = if git(&base, &["rev-parse", "--verify", "--quiet", "origin/HEAD"])
+        .await
+        .is_ok()
+    {
+        "origin/HEAD"
+    } else {
+        "HEAD"
+    };
+    match run.number {
+        Some(n) if is_pr(state, &run.repo, n).await => {
+            git(&base, &["worktree", "add", "--detach", &path_s, start]).await?;
+            let out = Command::new("gh")
+                .current_dir(&path)
+                .env("GH_TOKEN", token)
+                .args(["pr", "checkout", &n.to_string()])
+                .output()
+                .await
+                .context("running gh pr checkout")?;
+            if !out.status.success() {
+                bail!(
+                    "gh pr checkout {n}: {}",
+                    String::from_utf8_lossy(&out.stderr).trim()
+                );
+            }
+            run.branch = git(&path, &["branch", "--show-current"]).await.ok();
+        }
+        n => {
+            let branch = match n {
+                Some(n) => format!("claude/{n}-{}", run.id),
+                None => format!("claude/run-{}", run.id),
+            };
+            git(&base, &["worktree", "add", "-b", &branch, &path_s, start]).await?;
+            run.branch = Some(branch);
+        }
+    }
+    log(
+        state,
+        &run.id,
+        "system",
+        &format!(
+            "Worktree {} on {}",
+            path_s,
+            run.branch.as_deref().unwrap_or("?")
+        ),
+    );
+    if !checkout.setup.trim().is_empty() {
+        run_hook(state, &run.id, &path, &checkout.setup, token).await;
+    }
+    Ok(path)
+}
+
+/// Where this repo keeps its worktrees: the configured dir, else the common
+/// parent of the linked worktrees it already has, else `.worktrees/`.
+pub async fn worktree_root(base: &Path, configured: &str) -> PathBuf {
+    let configured = configured.trim();
+    if !configured.is_empty() {
+        let p = expand_home(configured);
+        return if p.is_absolute() { p } else { base.join(p) };
+    }
+    let listing = git(base, &["worktree", "list", "--porcelain"])
+        .await
+        .unwrap_or_default();
+    let mut parents: HashMap<PathBuf, usize> = HashMap::new();
+    let canonical = std::fs::canonicalize(base).unwrap_or_else(|_| base.to_path_buf());
+    // The first entry is always the main worktree.
+    for line in listing
+        .lines()
+        .filter(|l| l.starts_with("worktree "))
+        .skip(1)
+    {
+        let p = PathBuf::from(&line["worktree ".len()..]);
+        if p == canonical || p.starts_with(canonical.join(".claude")) {
+            continue;
+        }
+        if let Some(parent) = p.parent() {
+            *parents.entry(parent.to_path_buf()).or_default() += 1;
+        }
+    }
+    parents
+        .into_iter()
+        .max_by_key(|(_, n)| *n)
+        .map(|(p, _)| p)
+        .unwrap_or_else(|| base.join(".worktrees"))
+}
+
+/// Runs a checkout's setup or teardown command in a worktree; failures are
+/// logged, not fatal, so a broken hook never strands a run or a worktree.
+async fn run_hook(state: &Shared, run_id: &str, dir: &Path, command: &str, token: &str) {
+    log(
+        state,
+        run_id,
+        "system",
+        &format!("Running `{command}` in the worktree"),
+    );
+    let mut cmd = if cfg!(windows) {
+        let mut c = Command::new("cmd");
+        c.args(["/C", command]);
+        c
+    } else {
+        let mut c = Command::new(std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into()));
+        c.args(["-l", "-c", command]);
+        c
+    };
+    match cmd
+        .current_dir(dir)
+        .env("GH_TOKEN", token)
+        .stdin(Stdio::null())
+        .output()
+        .await
+    {
+        Ok(out) => {
+            let mut text = String::from_utf8_lossy(&out.stdout).to_string();
+            text.push_str(&String::from_utf8_lossy(&out.stderr));
+            let tail: String = text
+                .lines()
+                .rev()
+                .take(15)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect::<Vec<_>>()
+                .join("\n");
+            let kind = if out.status.success() {
+                "system"
+            } else {
+                "error"
+            };
+            log(
+                state,
+                run_id,
+                kind,
+                &format!("`{command}` exited with {}\n{tail}", out.status),
+            );
+        }
+        Err(e) => log(
+            state,
+            run_id,
+            "error",
+            &format!("`{command}` could not start: {e}"),
+        ),
+    }
+}
+
+fn managed_path(state: &Shared, repo: &str) -> PathBuf {
+    repo.split('/')
+        .fold(state.data_dir.join("repos"), |p, part| p.join(part))
+}
+
+/// Clones repos without a configured checkout into the app's data dir, over
+/// HTTPS with gh as credential helper so GH_TOKEN covers fetch and push.
+async fn managed_checkout(
+    state: &Shared,
+    repo: &str,
+    run_id: &str,
+    token: &str,
+) -> Result<PathBuf> {
+    let base = managed_path(state, repo);
+    if base.join(".git").exists() {
+        return Ok(base);
+    }
+    log(
+        state,
+        run_id,
+        "system",
+        &format!(
+            "No local checkout configured for {repo}; cloning it into {}",
+            base.display()
+        ),
+    );
+    if let Some(parent) = base.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let helper = "credential.https://github.com.helper=!gh auth git-credential";
+    let out = Command::new("git")
+        .env("GH_TOKEN", token)
+        .args([
+            "-c",
+            "credential.https://github.com.helper=",
+            "-c",
+            helper,
+            "clone",
+            "--quiet",
+        ])
+        .arg(format!("https://github.com/{repo}.git"))
+        .arg(&base)
+        .output()
+        .await
+        .context("running git clone")?;
+    if !out.status.success() {
+        let _ = std::fs::remove_dir_all(&base);
+        bail!(
+            "git clone {repo}: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+    }
+    git(
+        &base,
+        &["config", "credential.https://github.com.helper", ""],
+    )
+    .await?;
+    git(
+        &base,
+        &[
+            "config",
+            "--add",
+            "credential.https://github.com.helper",
+            "!gh auth git-credential",
+        ],
+    )
+    .await?;
+    Ok(base)
+}
+
+pub async fn remove_worktree(state: &Shared, run: &Run) -> Result<()> {
+    let Some(wt) = run.worktree.as_deref() else {
+        return Ok(());
+    };
+    let target = state.require_target(&run.target_id)?;
+    if Path::new(wt).starts_with(state.data_dir.join("scratch")) {
+        let _ = std::fs::remove_dir_all(wt);
+    } else {
+        let checkout = target.checkout(&run.repo).unwrap_or_default();
+        let base = if checkout.path.trim().is_empty() {
+            managed_path(state, &run.repo)
+        } else {
+            checkout.path_buf()
+        };
+        if !checkout.teardown.trim().is_empty() && Path::new(wt).exists() {
+            let token = state.gh_token().await.unwrap_or_default();
+            run_hook(state, &run.id, Path::new(wt), &checkout.teardown, &token).await;
+        }
+        git(&base, &["worktree", "remove", "--force", wt]).await?;
+    }
+    let mut run = run.clone();
+    run.worktree = None;
+    state.db.update_run(&run)?;
+    state.emit("run-updated", run);
+    Ok(())
+}
+
+/// Suggests the narrowest allow rule that would have let the call through.
+pub fn suggest_rule(tool: &str, input: &Value) -> String {
+    match tool {
+        "Bash" => {
+            let cmd = input["command"].as_str().unwrap_or_default();
+            let words: Vec<&str> = cmd.split_whitespace().take(2).collect();
+            match words.as_slice() {
+                [first, second, ..]
+                    if !second.starts_with('-') && !second.contains(['/', '.', '"', '\'', '$']) =>
+                {
+                    format!("Bash({first} {second} *)")
+                }
+                [first, ..] => format!("Bash({first} *)"),
+                [] => "Bash".into(),
+            }
+        }
+        "WebFetch" => input["url"]
+            .as_str()
+            .and_then(|u| u.split("://").nth(1))
+            .and_then(|rest| rest.split('/').next())
+            .map(|host| format!("WebFetch(domain:{host})"))
+            .unwrap_or_else(|| "WebFetch".into()),
+        other => other.to_string(),
+    }
+}
+
+fn parse_denials(result: &Value) -> Vec<Denial> {
+    let mut out: Vec<Denial> = Vec::new();
+    for d in result["permission_denials"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        let tool = d["tool_name"].as_str().unwrap_or("?").to_string();
+        let input = &d["tool_input"];
+        let rule = suggest_rule(&tool, input);
+        if out.iter().any(|x| x.rule == rule) {
+            continue;
+        }
+        out.push(Denial {
+            detail: describe_tool(&tool, input),
+            tool,
+            rule,
+        });
+    }
+    out
+}
+
+fn truncate(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        s.to_string()
+    } else {
+        format!("{}…", s.chars().take(max).collect::<String>())
+    }
+}
+
+fn describe_tool(name: &str, input: &Value) -> String {
+    let arg = [
+        "command",
+        "file_path",
+        "pattern",
+        "url",
+        "description",
+        "prompt",
+    ]
+    .iter()
+    .find_map(|k| input.get(*k).and_then(Value::as_str))
+    .unwrap_or("");
+    format!("{name} {}", truncate(arg, 200))
+}
+
+fn system_prompt(run: &Run) -> String {
+    let reply_to = match &run.source {
+        Source::GithubComment { .. } => "posted as a GitHub comment on the issue/PR",
+        Source::Telegram { .. } => "sent as a Telegram message",
+        Source::Dashboard => "shown in the dashboard",
+    };
+    format!(
+        "You are running unattended, started from Sentinel. Nobody can answer questions during the run, \
+         so make reasonable decisions and state assumptions. Work inside the current directory. \
+         Do not push, open pull requests or comment on GitHub unless the request asks for it. \
+         End with a concise markdown summary of what you did or found; it will be {reply_to}."
+    )
+}
+
+async fn execute(
+    state: &Shared,
+    target: &Target,
+    run: &mut Run,
+    resume: Option<String>,
+    mut stop_rx: oneshot::Receiver<()>,
+) -> Result<()> {
+    let token = state.gh_token().await?;
+    let dir = prepare_worktree(state, target, run, &token).await?;
+    run.worktree = Some(dir.to_string_lossy().to_string());
+    run.status = "running".into();
+    state.db.update_run(run)?;
+    state.emit("run-updated", run.clone());
+
+    let prompt = match (run.number, &resume) {
+        (Some(n), None) => format!(
+            "Context: GitHub issue/PR {repo}#{n} (https://github.com/{repo}/issues/{n}). \
+             Read it, its comments and, for a PR, its diff with the `gh` CLI before acting.\n\nRequest:\n{p}",
+            repo = run.repo,
+            p = run.prompt
+        ),
+        _ => run.prompt.clone(),
+    };
+
+    let cfg = state.config();
+    let mut cmd = Command::new(&cfg.claude_bin);
+    cmd.current_dir(&dir)
+        .arg("-p")
+        .arg(&prompt)
+        .args(["--output-format", "stream-json", "--verbose"])
+        .args(["--permission-mode", &target.permission_mode])
+        .args(["--append-system-prompt", &system_prompt(run)])
+        .env("GH_TOKEN", &token)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    if !target.allowed_tools.is_empty() {
+        cmd.arg("--allowedTools").args(&target.allowed_tools);
+    }
+    if let Some(model) = target.model.as_deref().filter(|m| !m.is_empty()) {
+        cmd.args(["--model", model]);
+    }
+    if let Some(sid) = &resume {
+        cmd.args(["--resume", sid]);
+    }
+    if let Some(dir) = target.claude_dir() {
+        cmd.env("CLAUDE_CONFIG_DIR", dir);
+    }
+
+    log(
+        state,
+        &run.id,
+        "system",
+        &format!(
+            "Starting claude ({}){}",
+            target.permission_mode,
+            if resume.is_some() {
+                ", resuming previous session"
+            } else {
+                ""
+            }
+        ),
+    );
+    let mut child = cmd
+        .spawn()
+        .with_context(|| format!("starting `{}`", cfg.claude_bin))?;
+    let mut stdout = BufReader::new(child.stdout.take().unwrap()).lines();
+    let stderr = child.stderr.take().unwrap();
+    let stderr_task = tokio::spawn(async move {
+        let mut lines = BufReader::new(stderr).lines();
+        let mut tail = Vec::new();
+        while let Ok(Some(l)) = lines.next_line().await {
+            tail.push(l);
+            if tail.len() > 20 {
+                tail.remove(0);
+            }
+        }
+        tail.join("\n")
+    });
+
+    let mut got_result = false;
+    loop {
+        tokio::select! {
+            _ = &mut stop_rx => {
+                let _ = child.kill().await;
+                run.status = "stopped".into();
+                run.result = Some("Run was stopped.".into());
+                log(state, &run.id, "system", "Stopped");
+                return Ok(());
+            }
+            line = stdout.next_line() => {
+                let Some(line) = line? else { break };
+                let Ok(v) = serde_json::from_str::<Value>(&line) else {
+                    log(state, &run.id, "stdout", &line);
+                    continue;
+                };
+                if let Some(sid) = v.get("session_id").and_then(Value::as_str)
+                    && run.session_id.as_deref() != Some(sid) {
+                        run.session_id = Some(sid.to_string());
+                        state.db.update_run(run)?;
+                    }
+                match v.get("type").and_then(Value::as_str) {
+                    Some("assistant") => {
+                        for c in v.pointer("/message/content").and_then(Value::as_array).into_iter().flatten() {
+                            match c.get("type").and_then(Value::as_str) {
+                                Some("text") => log(state, &run.id, "assistant", c["text"].as_str().unwrap_or("")),
+                                Some("tool_use") => log(state, &run.id, "tool", &describe_tool(c["name"].as_str().unwrap_or("?"), &c["input"])),
+                                _ => {}
+                            }
+                        }
+                    }
+                    Some("user") => {
+                        for c in v.pointer("/message/content").and_then(Value::as_array).into_iter().flatten() {
+                            if c.get("type").and_then(Value::as_str) == Some("tool_result") {
+                                let text = match &c["content"] {
+                                    Value::String(s) => s.clone(),
+                                    Value::Array(parts) => parts.iter().filter_map(|p| p.get("text").and_then(Value::as_str)).collect::<Vec<_>>().join("\n"),
+                                    _ => String::new(),
+                                };
+                                log(state, &run.id, "tool_result", &truncate(&text, 600));
+                            }
+                        }
+                    }
+                    Some("result") => {
+                        got_result = true;
+                        let is_error = v.get("is_error").and_then(Value::as_bool).unwrap_or(false);
+                        run.status = if is_error { "failed" } else { "done" }.into();
+                        run.result = v.get("result").and_then(Value::as_str).map(String::from);
+                        run.cost_usd = v.get("total_cost_usd").and_then(Value::as_f64);
+                        run.denials = parse_denials(&v);
+                        for d in &run.denials {
+                            log(state, &run.id, "denied", &format!("{} — needs approval ({})", d.detail, d.rule));
+                        }
+                        log(state, &run.id, "result", run.result.as_deref().unwrap_or(""));
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    let status = child.wait().await?;
+    let stderr_tail = stderr_task.await.unwrap_or_default();
+    if !got_result {
+        run.status = "failed".into();
+        run.result = Some(format!(
+            "claude exited with {status} without a result.\n\n{stderr_tail}"
+        ));
+        if !stderr_tail.is_empty() {
+            log(state, &run.id, "stderr", &stderr_tail);
+        }
+    }
+    Ok(())
+}
+
+async fn deliver(state: &Shared, run: &Run) {
+    let cfg = state.config();
+    let mut result = run.result.clone().unwrap_or_default();
+    if !run.denials.is_empty() {
+        let list: Vec<String> = run
+            .denials
+            .iter()
+            .map(|d| format!("- `{}` ({})", d.detail, d.rule))
+            .collect();
+        result.push_str(&format!(
+            "\n\n**Blocked: these tool calls need approval.** Allow them in Sentinel to continue:\n{}",
+            list.join("\n")
+        ));
+    }
+    let location = match run.number {
+        Some(n) => format!("{}#{n}", run.repo),
+        None => run.repo.clone(),
+    };
+    state.notify(
+        &format!("Claude run {} — {location}", run.status),
+        &truncate(&result, 180),
+    );
+    match &run.source {
+        Source::GithubComment { .. } => {
+            let Some(n) = run.number else { return };
+            let body = format!(
+                "{result}\n\n<sub>Sentinel run `{}` · {}{}</sub> {}\n{MARKER}",
+                run.id,
+                run.status,
+                run.branch
+                    .as_deref()
+                    .map(|b| format!(" · branch `{b}`"))
+                    .unwrap_or_default(),
+                cfg.comment_signature
+            );
+            if let Ok(gh) = state.gh().await
+                && let Err(e) = gh.comment(&run.repo, n, &body).await
+            {
+                log(
+                    state,
+                    &run.id,
+                    "error",
+                    &format!("Posting reply failed: {e:#}"),
+                );
+            }
+        }
+        Source::Telegram { chat_id } => {
+            let text = format!(
+                "Run {} {} — {location}\n\n{result}\n\nReply: /reply {} <text>",
+                run.id, run.status, run.id
+            );
+            telegram::send(state, *chat_id, &text).await;
+        }
+        Source::Dashboard => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn rules_for_bash() {
+        let r = |c: &str| suggest_rule("Bash", &json!({ "command": c }));
+        assert_eq!(
+            r("git clone -q https://github.com/a/b.git repo"),
+            "Bash(git clone *)"
+        );
+        assert_eq!(r("curl -sI https://example.com"), "Bash(curl *)");
+        assert_eq!(r("bin/rails test test/models"), "Bash(bin/rails test *)");
+        assert_eq!(r("npm ./x"), "Bash(npm *)");
+    }
+
+    #[test]
+    fn rules_for_other_tools() {
+        assert_eq!(
+            suggest_rule(
+                "WebFetch",
+                &json!({ "url": "https://docs.rs/serde/latest" })
+            ),
+            "WebFetch(domain:docs.rs)"
+        );
+        assert_eq!(suggest_rule("Write", &json!({})), "Write");
+    }
+
+    #[tokio::test]
+    async fn worktree_root_follows_existing_worktrees() {
+        let tmp = std::env::temp_dir().join(format!("sentinel-wt-{}", uuid::Uuid::new_v4()));
+        let base = tmp.join("repo");
+        std::fs::create_dir_all(&base).unwrap();
+        git(&base, &["init", "-q"]).await.unwrap();
+        git(
+            &base,
+            &[
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "user.name=t",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "init",
+            ],
+        )
+        .await
+        .unwrap();
+        assert_eq!(worktree_root(&base, "").await, base.join(".worktrees"));
+
+        let sibling = tmp.join("repo-trees").join("one");
+        git(
+            &base,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "--detach",
+                sibling.to_str().unwrap(),
+            ],
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            worktree_root(&base, "").await,
+            std::fs::canonicalize(tmp.join("repo-trees")).unwrap()
+        );
+
+        assert_eq!(worktree_root(&base, "wt").await, base.join("wt"));
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+}
