@@ -16,10 +16,24 @@ const starting = ref(false);
 const startError = ref<string | null>(null);
 let unlisten: UnlistenFn | undefined;
 
+// Shipped first: those are what the next release already carries.
+const nextRelease = computed(() => {
+  const repos = overview.value?.nextRelease ?? [];
+  return {
+    items: repos.flatMap((r) => [...r.shipped, ...r.inProgress]),
+    shipped: new Set(repos.flatMap((r) => r.shipped.map((i) => i.url))),
+    hint: repos.map((r) => (repos.length > 1 ? `${r.repo.split("/")[1]} since ${r.sinceTag}` : `since ${r.sinceTag}`)).join(" · "),
+  };
+});
+
 const sections = computed(() => {
   const o = overview.value;
   if (!o) return [];
+  const release = o.nextRelease.length
+    ? [{ key: "nextRelease", title: "Next release", hint: nextRelease.value.hint, items: nextRelease.value.items }]
+    : [];
   return [
+    ...release,
     { key: "reviews", title: "Review requested", hint: "PRs waiting on your review", items: o.reviews },
     { key: "assigned", title: "Assigned to you", hint: "Open issues on your plate", items: o.assigned },
     { key: "myPrs", title: "Your pull requests", hint: "Open PRs you authored", items: o.myPrs },
@@ -182,6 +196,10 @@ onUnmounted(() => unlisten?.());
               </div>
               <div class="meta muted">
                 <span class="mono">{{ i.repo }}#{{ i.number }}</span> · {{ i.author }} · <span class="mono">T-{{ timeAgo(i.updatedAt) }}</span>
+                <template v-if="s.key === 'nextRelease'">
+                  <span v-if="nextRelease.shipped.has(i.url)" class="badge ok">shipped</span>
+                  <span v-else class="badge info">PR open</span>
+                </template>
                 <span v-if="i.isDraft" class="badge">draft</span>
                 <span v-if="i.issueType" class="badge info">{{ i.issueType }}</span>
                 <span v-for="p in i.projects ?? []" :key="p.number" class="badge">{{ p.status ?? "no status" }}</span>

@@ -102,6 +102,24 @@ onMounted(load);
           </button>
         </div>
 
+        <div v-if="r.shippedIssues.length || r.inProgressIssues.length" class="block">
+          <div class="hud-label">// Next release · {{ r.shippedIssues.length }} shipped · {{ r.inProgressIssues.length }} in progress</div>
+          <div
+            v-for="i in [...r.shippedIssues, ...r.inProgressIssues]"
+            :key="i.url"
+            class="run row"
+            role="link"
+            tabindex="0"
+            @click="openUrl(i.url)"
+            @keydown.enter="openUrl(i.url)"
+          >
+            <span v-if="r.shippedIssues.includes(i)" class="badge ok">shipped</span>
+            <span v-else class="badge info">PR open</span>
+            <span class="mono muted">#{{ i.number }}</span>
+            <span class="run-name issue-title">{{ i.title }}</span>
+          </div>
+        </div>
+
         <div v-if="r.environments.length" class="block">
           <div class="hud-label">// Environments</div>
           <div v-for="e in r.environments" :key="e.environment" class="env row">
@@ -241,6 +259,14 @@ h2 {
 
 .run-name {
   font-weight: 600;
+}
+
+.issue-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .mini {

@@ -93,7 +93,20 @@ pub struct Overview {
     pub mentioned: Vec<Item>,
     pub unassigned: Vec<Item>,
     pub views: Vec<ViewResult>,
+    pub next_release: Vec<NextRelease>,
     pub fetched_at: String,
+}
+
+/// What the next release of a repo will carry: issues completed since its
+/// latest release, and open issues that already have a pull request.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NextRelease {
+    pub repo: String,
+    pub since_tag: String,
+    pub since: String,
+    pub shipped: Vec<Item>,
+    pub in_progress: Vec<Item>,
 }
 
 const ITEM_FIELDS: &str = r#"
@@ -257,15 +270,21 @@ impl Gh {
 
     pub async fn overview(&self, target: &crate::config::Target) -> Result<Overview> {
         let qualifier = target.search_qualifier();
-        let (main, views) = tokio::join!(self.main_sections(&qualifier), async {
-            let mut out = Vec::new();
-            for v in &target.views {
-                out.push(self.view(target, v).await);
-            }
-            out
-        });
+        let (main, views, next_release) = tokio::join!(
+            self.main_sections(&qualifier),
+            async {
+                let mut out = Vec::new();
+                for v in &target.views {
+                    out.push(self.view(target, v).await);
+                }
+                out
+            },
+            self.next_release(target, None)
+        );
         let mut o = main?;
         o.views = views;
+        // A section of its own; failing to fetch it must not blank the rest.
+        o.next_release = next_release.unwrap_or_default();
         let keep = |items: &mut Vec<Item>| items.retain(|i| target.covers(&i.repo));
         keep(&mut o.reviews);
         keep(&mut o.my_prs);
@@ -309,6 +328,7 @@ impl Gh {
             mentioned: parse_search(&data["mentioned"]),
             unassigned: parse_search(&data["unassigned"]),
             views: Vec::new(),
+            next_release: Vec::new(),
             fetched_at: chrono::Utc::now().to_rfc3339(),
         })
     }
@@ -525,6 +545,9 @@ pub struct RepoReleases {
     pub latest_release: Option<ReleaseInfo>,
     /// Commits on the default branch since the latest release.
     pub unreleased_commits: Option<i64>,
+    /// Issues the next release carries; empty without a release to count from.
+    pub shipped_issues: Vec<Item>,
+    pub in_progress_issues: Vec<Item>,
     pub release_pr: Option<PrRef>,
     /// Latest deployment per environment.
     pub environments: Vec<EnvStatus>,
@@ -741,13 +764,138 @@ impl Gh {
                     default_branch,
                     latest_release,
                     unreleased_commits,
+                    shipped_issues: Vec::new(),
+                    in_progress_issues: Vec::new(),
                     release_pr,
                     environments,
                     workflow_runs,
                 });
             }
         }
+
+        let known: Vec<(String, String, String)> = out
+            .iter()
+            .filter_map(|r| {
+                let rel = r.latest_release.as_ref()?;
+                Some((r.repo.clone(), rel.tag.clone(), rel.published_at.clone()?))
+            })
+            .collect();
+        if let Ok(next) = self.next_release(target, Some(known)).await {
+            for n in next {
+                if let Some(r) = out.iter_mut().find(|r| r.repo == n.repo) {
+                    r.shipped_issues = n.shipped;
+                    r.in_progress_issues = n.in_progress;
+                }
+            }
+        }
         Ok(out)
+    }
+
+    /// `(repo, tag, published_at)` of each sector repo's latest release.
+    async fn latest_releases(
+        &self,
+        target: &crate::config::Target,
+    ) -> Result<Vec<(String, String, String)>> {
+        let repos: Vec<(String, String)> = self
+            .sector_repos(target)
+            .await?
+            .into_iter()
+            .filter_map(|r| {
+                let (o, n) = r.split_once('/')?;
+                (safe_name(o) && safe_name(n)).then(|| (o.to_string(), n.to_string()))
+            })
+            .collect();
+        if repos.is_empty() {
+            return Ok(Vec::new());
+        }
+        let query = format!(
+            "query {{ {} }}",
+            repos
+                .iter()
+                .enumerate()
+                .map(|(i, (o, n))| {
+                    format!(r#"r{i}: repository(owner: "{o}", name: "{n}") {{ nameWithOwner latestRelease {{ tagName publishedAt }} }}"#)
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        );
+        let data = self.graphql(&query, json!({})).await?;
+        Ok((0..repos.len())
+            .filter_map(|i| {
+                let r = &data[format!("r{i}")];
+                let tag = r.pointer("/latestRelease/tagName")?.as_str()?;
+                let published = r.pointer("/latestRelease/publishedAt")?.as_str()?;
+                Some((
+                    s(r, "/nameWithOwner"),
+                    tag.to_string(),
+                    published.to_string(),
+                ))
+            })
+            .collect())
+    }
+
+    /// Issues completed since each repo's latest release, plus open issues
+    /// with a linked pull request, in one request for the whole sector.
+    pub async fn next_release(
+        &self,
+        target: &crate::config::Target,
+        known: Option<Vec<(String, String, String)>>,
+    ) -> Result<Vec<NextRelease>> {
+        let releases = match known {
+            Some(k) => k,
+            None => self.latest_releases(target).await?,
+        };
+        if releases.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut defs = vec!["$open: String!".to_string()];
+        let mut parts = vec![format!(
+            "open: search(type: ISSUE, query: $open, first: 50) {{ nodes {{ {ITEM_FIELDS} }} }}"
+        )];
+        let mut vars = serde_json::Map::new();
+        vars.insert(
+            "open".into(),
+            json!(format!(
+                "{} is:issue is:open linked:pr archived:false sort:updated-desc",
+                target.search_qualifier()
+            )),
+        );
+        for (i, (repo, _, since)) in releases.iter().enumerate() {
+            defs.push(format!("$q{i}: String!"));
+            parts.push(format!(
+                "s{i}: search(type: ISSUE, query: $q{i}, first: 30) {{ nodes {{ {ITEM_FIELDS} }} }}"
+            ));
+            vars.insert(
+                format!("q{i}"),
+                json!(format!("repo:{repo} is:issue is:closed reason:completed closed:>={since} sort:updated-desc")),
+            );
+        }
+        let query = format!("query({}) {{ {} }}", defs.join(", "), parts.join("\n"));
+        let data = self.graphql(&query, Value::Object(vars)).await?;
+        let open: Vec<Item> = parse_search(&data["open"])
+            .into_iter()
+            .filter(|i| target.covers(&i.repo))
+            .collect();
+
+        Ok(releases
+            .into_iter()
+            .enumerate()
+            .filter_map(|(i, (repo, tag, since))| {
+                let shipped = parse_search(&data[format!("s{i}")]);
+                let in_progress: Vec<Item> = open
+                    .iter()
+                    .filter(|o| o.repo.eq_ignore_ascii_case(&repo))
+                    .cloned()
+                    .collect();
+                (!shipped.is_empty() || !in_progress.is_empty()).then_some(NextRelease {
+                    repo,
+                    since_tag: tag,
+                    since,
+                    shipped,
+                    in_progress,
+                })
+            })
+            .collect())
     }
 }
 
@@ -797,6 +945,16 @@ mod tests {
                 v.items
                     .first()
                     .map(|i| (i.number, &i.issue_type, &i.projects))
+            );
+        }
+        for n in &o.next_release {
+            println!(
+                "next {} since {}: shipped={} in_progress={} first={:?}",
+                n.repo,
+                n.since_tag,
+                n.shipped.len(),
+                n.in_progress.len(),
+                n.shipped.first().map(|i| (i.number, &i.title))
             );
         }
         let rel = gh.releases(&target).await.unwrap();

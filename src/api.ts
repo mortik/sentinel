@@ -143,6 +143,8 @@ export interface RepoReleases {
   defaultBranch: string | null;
   latestRelease: { tag: string; name: string | null; url: string; publishedAt: string | null; prerelease: boolean } | null;
   unreleasedCommits: number | null;
+  shippedIssues: Item[];
+  inProgressIssues: Item[];
   releasePr: { number: number; title: string; url: string } | null;
   environments: {
     environment: string;
@@ -215,7 +217,16 @@ export interface Overview {
   mentioned: Item[];
   unassigned: Item[];
   views: ViewResult[];
+  nextRelease: NextRelease[];
   fetchedAt: string;
+}
+
+export interface NextRelease {
+  repo: string;
+  sinceTag: string;
+  since: string;
+  shipped: Item[];
+  inProgress: Item[];
 }
 
 export type Source =
