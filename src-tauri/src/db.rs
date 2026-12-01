@@ -123,7 +123,11 @@ impl Db {
                channel TEXT, title TEXT, body TEXT NOT NULL, url TEXT, author TEXT,
                created_at TEXT NOT NULL, received_at TEXT NOT NULL,
                read INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0);
-             CREATE INDEX IF NOT EXISTS inbox_created ON inbox (created_at DESC);",
+             CREATE INDEX IF NOT EXISTS inbox_created ON inbox (created_at DESC);
+             CREATE TABLE IF NOT EXISTS todos (
+               id TEXT PRIMARY KEY, text TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '',
+               target_id TEXT, link TEXT, done INTEGER NOT NULL DEFAULT 0,
+               created_at TEXT NOT NULL, done_at TEXT);",
         )?;
         let has_denials: bool = conn
             .prepare("SELECT 1 FROM pragma_table_info('runs') WHERE name = 'denials'")?
@@ -430,5 +434,164 @@ impl Db {
             )?;
         }
         Ok(())
+    }
+}
+
+impl Db {
+    pub fn add_todo(
+        &self,
+        text: &str,
+        notes: &str,
+        target_id: Option<&str>,
+        link: Option<&str>,
+    ) -> Result<Todo> {
+        let todo = Todo {
+            id: uuid::Uuid::new_v4().simple().to_string()[..8].to_string(),
+            text: text.trim().to_string(),
+            notes: notes.trim().to_string(),
+            target_id: target_id.map(String::from),
+            link: link.map(String::from),
+            done: false,
+            created_at: now(),
+            done_at: None,
+        };
+        self.0.lock().unwrap().execute(
+            "INSERT INTO todos (id, text, notes, target_id, link, done, created_at) VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6)",
+            params![todo.id, todo.text, todo.notes, todo.target_id, todo.link, todo.created_at],
+        )?;
+        Ok(todo)
+    }
+
+    /// Open todos first (oldest first), then done ones (most recent first).
+    pub fn list_todos(&self, include_done: bool) -> Result<Vec<Todo>> {
+        let conn = self.0.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT id, text, notes, target_id, link, done, created_at, done_at FROM todos
+             WHERE (?1 OR done = 0)
+             ORDER BY done, CASE WHEN done = 0 THEN created_at END, done_at DESC",
+        )?;
+        let rows = stmt.query_map([include_done], |r| {
+            Ok(Todo {
+                id: r.get(0)?,
+                text: r.get(1)?,
+                notes: r.get(2)?,
+                target_id: r.get(3)?,
+                link: r.get(4)?,
+                done: r.get(5)?,
+                created_at: r.get(6)?,
+                done_at: r.get(7)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn update_todo(&self, todo: &Todo) -> Result<Todo> {
+        let mut todo = todo.clone();
+        todo.done_at = match (todo.done, todo.done_at.take()) {
+            (true, Some(at)) => Some(at),
+            (true, None) => Some(now()),
+            (false, _) => None,
+        };
+        self.0.lock().unwrap().execute(
+            "UPDATE todos SET text = ?2, notes = ?3, target_id = ?4, link = ?5, done = ?6, done_at = ?7 WHERE id = ?1",
+            params![todo.id, todo.text.trim(), todo.notes.trim(), todo.target_id, todo.link, todo.done, todo.done_at],
+        )?;
+        Ok(todo)
+    }
+
+    pub fn find_todo(&self, prefix: &str) -> Result<Option<Todo>> {
+        Ok(self
+            .list_todos(true)?
+            .into_iter()
+            .find(|t| t.id.starts_with(prefix.trim())))
+    }
+
+    pub fn delete_todo(&self, id: &str) -> Result<()> {
+        self.0
+            .lock()
+            .unwrap()
+            .execute("DELETE FROM todos WHERE id = ?1", [id])?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn todos_order_and_done_timestamps() {
+        let path =
+            std::env::temp_dir().join(format!("sentinel-db-{}.sqlite", uuid::Uuid::new_v4()));
+        let db = Db::open(&path).unwrap();
+        let a = db.add_todo("first", "", None, None).unwrap();
+        let b = db.add_todo("second", "notes", Some("t1"), None).unwrap();
+
+        let mut done = a.clone();
+        done.done = true;
+        let done = db.update_todo(&done).unwrap();
+        assert!(done.done_at.is_some());
+
+        let open: Vec<String> = db
+            .list_todos(false)
+            .unwrap()
+            .into_iter()
+            .map(|t| t.id)
+            .collect();
+        assert_eq!(open, vec![b.id.clone()]);
+        let all: Vec<String> = db
+            .list_todos(true)
+            .unwrap()
+            .into_iter()
+            .map(|t| t.id)
+            .collect();
+        assert_eq!(all, vec![b.id.clone(), a.id.clone()]);
+
+        let mut reopened = done;
+        reopened.done = false;
+        assert!(db.update_todo(&reopened).unwrap().done_at.is_none());
+        assert_eq!(
+            db.find_todo(&b.id[..4]).unwrap().map(|t| t.text),
+            Some("second".into())
+        );
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn inbox_items_resurface_when_their_revision_changes() {
+        let path =
+            std::env::temp_dir().join(format!("sentinel-db-{}.sqlite", uuid::Uuid::new_v4()));
+        let db = Db::open(&path).unwrap();
+        let mut item = InboxItem {
+            id: "in:1".into(),
+            input_id: "in".into(),
+            kind: "feed".into(),
+            channel: None,
+            title: Some("NoMethodError".into()),
+            body: "3× in web".into(),
+            url: None,
+            author: None,
+            created_at: now(),
+            received_at: now(),
+            read: false,
+            done: false,
+            revision: Some("3".into()),
+        };
+        assert_eq!(db.store_inbox(&item).unwrap(), Stored::New);
+        assert_eq!(db.store_inbox(&item).unwrap(), Stored::Unchanged);
+        db.set_inbox_state(&[item.id.clone()], Some(true), Some(true))
+            .unwrap();
+
+        item.revision = Some("5".into());
+        item.body = "5× in web".into();
+        assert_eq!(db.store_inbox(&item).unwrap(), Stored::Resurfaced);
+        let stored = db.list_inbox(false, 10).unwrap();
+        assert_eq!(stored.len(), 1);
+        assert!(!stored[0].read && !stored[0].done);
+        assert_eq!(stored[0].body, "5× in web");
+
+        item.revision = None;
+        assert_eq!(db.store_inbox(&item).unwrap(), Stored::Unchanged);
+        let _ = std::fs::remove_file(path);
     }
 }

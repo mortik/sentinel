@@ -52,6 +52,17 @@ async function setDone(item: InboxItem, done: boolean) {
   await api.setInboxState([item.id], { done, read: true });
 }
 
+async function saveTodo(item: InboxItem) {
+  const text = (item.title && item.title !== "Mention" ? item.title : item.body).split("\n")[0].slice(0, 120);
+  const source = [label(item), item.channel, item.author].filter(Boolean).join(" · ");
+  await api.addTodo(text, {
+    notes: `${item.body}\n\n${source}`,
+    targetId: inputById.value[item.inputId]?.targetId ?? null,
+    link: item.url,
+  });
+  await api.setInboxState([item.id], { read: true, done: true });
+}
+
 async function markAllRead() {
   const ids = visible.value.filter((i) => !i.read).map((i) => i.id);
   if (ids.length) await api.setInboxState(ids, { read: true });
@@ -196,6 +207,7 @@ onUnmounted(() => unlisten.forEach((u) => u()));
         <div class="actions">
           <button v-if="i.url" title="Open at the source" @click="openUrl(i.url)">Open</button>
           <button title="Start a Claude run with this item" @click="ask(i)">Claude</button>
+          <button v-if="!i.done" title="Save as a todo and mark done" @click="saveTodo(i)">Todo</button>
           <button v-if="!i.done" @click="setDone(i, true)">Done</button>
           <button v-else @click="setDone(i, false)">Reopen</button>
         </div>

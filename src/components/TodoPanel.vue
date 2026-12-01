@@ -1,0 +1,346 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref } from "vue";
+import type { UnlistenFn } from "@tauri-apps/api/event";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { api, on, reposOfTarget, timeAgo, type Config, type Run, type Todo } from "../api";
+
+const props = defineProps<{ config: Config; targetId?: string | null; compact?: boolean }>();
+const emit = defineEmits<{ "run-started": [run: Run] }>();
+
+const todos = ref<Todo[]>([]);
+const showDone = ref(false);
+const text = ref("");
+const newTarget = ref<string | null>(null);
+const sectorFilter = ref<string | null>(null);
+const editing = ref<Todo | null>(null);
+const action = ref<{ todo: Todo; mode: "issue" | "claude"; targetId: string; repo: string; prompt: string } | null>(null);
+const busy = ref(false);
+const error = ref<string | null>(null);
+let unlisten: UnlistenFn | undefined;
+
+const scoped = computed(() => props.targetId !== undefined && props.targetId !== null);
+const visible = computed(() =>
+  todos.value.filter((t) => {
+    const sector = scoped.value ? props.targetId : sectorFilter.value;
+    return !sector || t.targetId === sector;
+  }),
+);
+const openCount = computed(() => visible.value.filter((t) => !t.done).length);
+
+function sectorName(id: string | null) {
+  const t = props.config.targets.find((t) => t.id === id);
+  return t ? t.label || t.scope : null;
+}
+
+async function load() {
+  todos.value = await api.listTodos(showDone.value);
+}
+
+async function add() {
+  if (!text.value.trim()) return;
+  const targetId = scoped.value ? props.targetId! : (newTarget.value ?? sectorFilter.value);
+  await api.addTodo(text.value, { targetId });
+  text.value = "";
+}
+
+async function toggle(t: Todo) {
+  await api.updateTodo({ ...t, done: !t.done });
+}
+
+function edit(t: Todo) {
+  editing.value = editing.value?.id === t.id ? null : { ...t };
+}
+
+async function saveEdit() {
+  if (!editing.value || !editing.value.text.trim()) return;
+  await api.updateTodo(editing.value);
+  editing.value = null;
+}
+
+function startAction(t: Todo, mode: "issue" | "claude") {
+  error.value = null;
+  const targetId = t.targetId ?? props.config.targets[0]?.id ?? "";
+  const target = props.config.targets.find((x) => x.id === targetId);
+  action.value = {
+    todo: t,
+    mode,
+    targetId,
+    repo: reposOfTarget(target)[0] ?? "",
+    prompt: "Take care of this small task. Keep the change minimal; push a branch and open a draft PR if code changes.",
+  };
+}
+
+async function runAction() {
+  const a = action.value;
+  if (!a || !a.repo.includes("/")) return;
+  busy.value = true;
+  error.value = null;
+  try {
+    if (a.mode === "issue") {
+      await api.promoteTodo(a.todo.id, a.repo);
+    } else {
+      const task = [a.todo.text, a.todo.notes].filter(Boolean).join("\n\n");
+      const run = await api.startRun(a.targetId, a.repo, null, `${a.prompt}\n\n--- Todo ---\n${task}`);
+      emit("run-started", run);
+    }
+    action.value = null;
+  } catch (e) {
+    error.value = String(e);
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function remove(t: Todo) {
+  await api.deleteTodo(t.id);
+}
+
+onMounted(async () => {
+  await load();
+  unlisten = await on("todos-changed", load);
+});
+onUnmounted(() => unlisten?.());
+</script>
+
+<template>
+  <section class="panel todos" :class="{ compact }">
+    <header class="row head">
+      <h2>Todos</h2>
+      <span class="count" :class="{ zero: !openCount }">[{{ String(openCount).padStart(2, "0") }}]</span>
+      <span class="spacer" />
+      <select v-if="!scoped && !compact" v-model="sectorFilter" class="sector-filter">
+        <option :value="null">All sectors</option>
+        <option v-for="t in config.targets" :key="t.id" :value="t.id">{{ t.label || t.scope }}</option>
+      </select>
+      <label class="check"><input v-model="showDone" type="checkbox" @change="load" /> Done</label>
+    </header>
+
+    <form class="add row" @submit.prevent="add">
+      <input v-model="text" placeholder="Something small to do… (Enter)" />
+      <select v-if="!scoped" v-model="newTarget" class="sector-select" title="Sector">
+        <option :value="null">{{ sectorFilter ? sectorName(sectorFilter) : "No sector" }}</option>
+        <option v-for="t in config.targets" :key="t.id" :value="t.id">{{ t.label || t.scope }}</option>
+      </select>
+      <button type="submit" :disabled="!text.trim()">Add</button>
+    </form>
+
+    <div v-if="action" class="action">
+      <div class="row">
+        <strong>{{ action.mode === "issue" ? "Promote to issue" : "Hand to Claude" }}: {{ action.todo.text }}</strong>
+        <span class="spacer" />
+        <button @click="action = null">Cancel</button>
+      </div>
+      <div class="row">
+        <select v-if="action.mode === 'claude'" v-model="action.targetId" class="sector-select">
+          <option v-for="t in config.targets" :key="t.id" :value="t.id">{{ t.label || t.scope }}</option>
+        </select>
+        <input v-model="action.repo" :list="`todo-repos-${action.todo.id}`" placeholder="owner/repo" />
+        <datalist :id="`todo-repos-${action.todo.id}`">
+          <option v-for="r in reposOfTarget(config.targets.find((t) => t.id === action!.targetId))" :key="r" :value="r" />
+        </datalist>
+      </div>
+      <textarea v-if="action.mode === 'claude'" v-model="action.prompt" rows="2" />
+      <p v-else class="muted small">Creates the issue with the todo as title and its notes as body, then ticks the todo off with the link.</p>
+      <div v-if="error" class="error">{{ error }}</div>
+      <div class="row">
+        <span class="spacer" />
+        <button class="primary" :disabled="busy || !action.repo.includes('/')" @click="runAction">
+          {{ busy ? "Working…" : action.mode === "issue" ? "Create issue" : "Start run" }}
+        </button>
+      </div>
+    </div>
+
+    <p v-if="!visible.length" class="none hud-label">// Nothing queued</p>
+    <ul>
+      <li v-for="t in visible" :key="t.id" :class="{ done: t.done }">
+        <div class="line">
+          <input type="checkbox" :checked="t.done" :aria-label="`Done: ${t.text}`" @change="toggle(t)" />
+          <div class="text" role="button" tabindex="0" @click="edit(t)" @keydown.enter="edit(t)">
+            <span>{{ t.text }}</span>
+            <span v-if="t.notes" class="has-notes" title="Has notes">≡</span>
+            <span v-if="!scoped && sectorName(t.targetId)" class="badge">{{ sectorName(t.targetId) }}</span>
+            <span class="age mono">T-{{ timeAgo(t.done ? (t.doneAt ?? t.createdAt) : t.createdAt) }}</span>
+          </div>
+          <div class="actions">
+            <button v-if="t.link" title="Open link" @click="openUrl(t.link)">Link</button>
+            <template v-if="!t.done">
+              <button title="Hand this to Claude" @click="startAction(t, 'claude')">Claude</button>
+              <button title="Turn into a GitHub issue" @click="startAction(t, 'issue')">Issue</button>
+            </template>
+            <button class="danger" title="Delete" @click="remove(t)">✕</button>
+          </div>
+        </div>
+        <form v-if="editing?.id === t.id" class="edit" @submit.prevent="saveEdit">
+          <input v-model="editing.text" />
+          <textarea v-model="editing.notes" rows="3" placeholder="Notes" />
+          <div class="row">
+            <select v-model="editing.targetId" class="sector-select">
+              <option :value="null">No sector</option>
+              <option v-for="x in config.targets" :key="x.id" :value="x.id">{{ x.label || x.scope }}</option>
+            </select>
+            <span class="spacer" />
+            <button type="button" @click="editing = null">Cancel</button>
+            <button type="submit" class="primary">Save</button>
+          </div>
+        </form>
+      </li>
+    </ul>
+  </section>
+</template>
+
+<style scoped>
+.head {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  background: linear-gradient(90deg, rgb(var(--accent-rgb) / 8%), transparent 70%);
+}
+
+h2 {
+  margin: 0;
+  font-size: 14px;
+  color: var(--accent);
+}
+
+.count {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+  text-shadow: var(--glow);
+}
+
+.count.zero {
+  color: var(--muted);
+  text-shadow: none;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+.sector-filter,
+.sector-select {
+  width: auto;
+  max-width: 180px;
+}
+
+.add {
+  padding: 10px 14px;
+  border-bottom: 1px solid rgb(var(--accent-rgb) / 7%);
+}
+
+.action {
+  margin: 10px 14px;
+  padding: 10px 12px;
+  border: 1px dashed var(--accent-dim);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.small {
+  font-size: 12px;
+  margin: 0;
+}
+
+.none {
+  margin: 0;
+  padding: 14px;
+}
+
+ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 440px;
+  overflow-y: auto;
+}
+
+.compact ul {
+  max-height: 300px;
+}
+
+li {
+  border-bottom: 1px solid rgb(var(--accent-rgb) / 7%);
+}
+
+li:last-child {
+  border-bottom: none;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 14px;
+}
+
+.line:hover {
+  background: var(--bg-hover);
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.text > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+li.done .text > span:first-child {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+
+.has-notes {
+  color: var(--accent-dim);
+}
+
+.age {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 11px;
+  flex: none;
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+.actions {
+  display: flex;
+  gap: 5px;
+  opacity: 0;
+}
+
+.actions button {
+  font-size: 11px;
+  padding: 2px 8px;
+}
+
+.line:hover .actions,
+.actions:focus-within {
+  opacity: 1;
+}
+
+.edit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 14px 12px 38px;
+}
+</style>

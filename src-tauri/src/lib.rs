@@ -8,7 +8,7 @@ mod state;
 mod telegram;
 
 use config::Config;
-use db::{InboxItem, Run, RunEvent, Source};
+use db::{InboxItem, Run, RunEvent, Source, Todo};
 use github::Overview;
 use runner::RunRequest;
 use serde_json::Value;
@@ -83,6 +83,79 @@ async fn test_input(
     inputs::test(state.inner(), &input)
         .await
         .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+fn list_todos(state: State<'_, Shared>, include_done: bool) -> CmdResult<Vec<Todo>> {
+    state.db.list_todos(include_done).map_err(err)
+}
+
+#[tauri::command]
+fn add_todo(
+    state: State<'_, Shared>,
+    text: String,
+    notes: Option<String>,
+    target_id: Option<String>,
+    link: Option<String>,
+) -> CmdResult<Todo> {
+    if text.trim().is_empty() {
+        return Err("a todo needs text".into());
+    }
+    let todo = state
+        .db
+        .add_todo(
+            &text,
+            notes.as_deref().unwrap_or(""),
+            target_id.as_deref(),
+            link.as_deref(),
+        )
+        .map_err(err)?;
+    state.emit("todos-changed", ());
+    Ok(todo)
+}
+
+#[tauri::command]
+fn update_todo(state: State<'_, Shared>, todo: Todo) -> CmdResult<Todo> {
+    let todo = state.db.update_todo(&todo).map_err(err)?;
+    state.emit("todos-changed", ());
+    Ok(todo)
+}
+
+#[tauri::command]
+fn delete_todo(state: State<'_, Shared>, id: String) -> CmdResult<()> {
+    state.db.delete_todo(&id).map_err(err)?;
+    state.emit("todos-changed", ());
+    Ok(())
+}
+
+/// Turns a todo that outgrew the list into a GitHub issue and closes it.
+#[tauri::command]
+async fn promote_todo(state: State<'_, Shared>, id: String, repo: String) -> CmdResult<Todo> {
+    let mut todo = state
+        .db
+        .find_todo(&id)
+        .map_err(err)?
+        .ok_or("unknown todo")?;
+    let gh = state.gh().await.map_err(|e| format!("{e:#}"))?;
+    let url = gh
+        .create_issue(&repo, &todo.text, &todo.notes)
+        .await
+        .map_err(|e| format!("{e:#}"))?;
+    todo.link = Some(url);
+    todo.done = true;
+    let todo = state.db.update_todo(&todo).map_err(err)?;
+    state.emit("todos-changed", ());
+    Ok(todo)
+}
+
+#[tauri::command]
+async fn get_releases(
+    state: State<'_, Shared>,
+    target_id: String,
+) -> CmdResult<Vec<github::RepoReleases>> {
+    let target = state.require_target(&target_id).map_err(err)?;
+    let gh = state.gh().await.map_err(|e| format!("{e:#}"))?;
+    gh.releases(&target).await.map_err(|e| format!("{e:#}"))
 }
 
 #[tauri::command]
@@ -255,6 +328,11 @@ pub fn run() {
             get_overview,
             owner_meta,
             list_inbox,
+            list_todos,
+            add_todo,
+            update_todo,
+            delete_todo,
+            promote_todo,
             set_inbox_state,
             input_status,
             test_input,

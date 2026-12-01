@@ -2,9 +2,10 @@
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { api, on, timeAgo, type Item, type Overview, type Run, type Target } from "../api";
+import { api, on, timeAgo, type Config, type Item, type Overview, type Run, type Target } from "../api";
+import TodoPanel from "./TodoPanel.vue";
 
-const props = defineProps<{ target: Target }>();
+const props = defineProps<{ target: Target; config: Config }>();
 const emit = defineEmits<{ "run-started": [run: Run] }>();
 
 const overview = ref<Overview | null>(null);
@@ -162,6 +163,7 @@ onUnmounted(() => unlisten?.());
     <div v-if="error" class="error">{{ error }}</div>
 
     <div class="grid">
+      <TodoPanel :config="config" :target-id="target.id" compact @run-started="(r) => emit('run-started', r)" />
       <section v-for="s in sections" :key="s.key" class="card panel">
         <header class="row card-head">
           <h2>{{ s.title }}</h2>

@@ -427,6 +427,22 @@ impl Gh {
         Ok(s(&res, "/html_url"))
     }
 
+    pub async fn create_issue(&self, repo: &str, title: &str, body: &str) -> Result<String> {
+        let res: Value = self
+            .http
+            .post(format!("{API}/repos/{repo}/issues"))
+            .bearer_auth(&self.token)
+            .header("Accept", "application/vnd.github+json")
+            .json(&json!({ "title": title, "body": body }))
+            .send()
+            .await?
+            .error_for_status()
+            .context("creating issue")?
+            .json()
+            .await?;
+        Ok(s(&res, "/html_url"))
+    }
+
     pub async fn react(&self, repo: &str, comment_id: i64, content: &str) -> Result<()> {
         self.http
             .post(format!(

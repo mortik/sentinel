@@ -11,7 +11,10 @@ const HELP: &str = "Commands:
 /reply <run-id> <text> — continue a run's session
 /log <run-id> — result or latest output of a run
 /stop <run-id> — stop a running run
-/targets — configured targets";
+/targets — configured targets
+/todo <text> — add a todo
+/todos — open todos
+/done <todo-id> — tick a todo off";
 
 fn client() -> reqwest::Client {
     reqwest::Client::builder()
@@ -113,6 +116,35 @@ async fn handle(state: &Shared, chat: i64, text: &str) -> String {
             .collect::<Vec<_>>()
             .join("\n"),
         "/overview" => overview(state).await,
+        "/todo" if !rest.is_empty() => match state.db.add_todo(rest, "", None, None) {
+            Ok(t) => {
+                state.emit("todos-changed", ());
+                format!("Added todo {}.", t.id)
+            }
+            Err(e) => format!("Could not add: {e:#}"),
+        },
+        "/todo" => "Usage: /todo <text>".into(),
+        "/todos" => match state.db.list_todos(false) {
+            Ok(list) if !list.is_empty() => list
+                .iter()
+                .map(|t| format!("{} {}", t.id, t.text))
+                .collect::<Vec<_>>()
+                .join("\n"),
+            _ => "No open todos.".into(),
+        },
+        "/done" => match state.db.find_todo(rest) {
+            Ok(Some(mut t)) if !rest.is_empty() => {
+                t.done = true;
+                match state.db.update_todo(&t) {
+                    Ok(_) => {
+                        state.emit("todos-changed", ());
+                        format!("Done: {}", t.text)
+                    }
+                    Err(e) => format!("Could not update: {e:#}"),
+                }
+            }
+            _ => format!("No todo {rest}."),
+        },
         "/runs" => match state.db.list_runs(10) {
             Ok(runs) if !runs.is_empty() => runs
                 .iter()

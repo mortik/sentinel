@@ -6,9 +6,10 @@ import OverviewView from "./components/OverviewView.vue";
 import RunsView from "./components/RunsView.vue";
 import SettingsView from "./components/SettingsView.vue";
 import InboxView from "./components/InboxView.vue";
+import TodoPanel from "./components/TodoPanel.vue";
 import SentinelLogo from "./components/SentinelLogo.vue";
 
-type View = { kind: "target"; id: string } | { kind: "inbox" } | { kind: "runs" } | { kind: "settings" };
+type View = { kind: "target"; id: string } | { kind: "inbox" } | { kind: "todos" } | { kind: "releases" } | { kind: "runs" } | { kind: "settings" };
 
 const config = ref<Config | null>(null);
 const viewer = ref<string | null>(null);
@@ -19,6 +20,11 @@ const selectedRunId = ref<string | null>(null);
 const pollError = ref<string | null>(null);
 const lastPoll = ref<string | null>(null);
 const unread = ref(0);
+const openTodos = ref(0);
+
+async function loadTodoCount() {
+  openTodos.value = (await api.listTodos(false)).length;
+}
 const unlisten: UnlistenFn[] = [];
 
 async function loadUnread() {
@@ -64,7 +70,9 @@ onMounted(async () => {
   if (first) view.value = { kind: "target", id: first.id };
   await loadViewer();
   await loadUnread();
+  await loadTodoCount();
   unlisten.push(await on("inbox-changed", loadUnread));
+  unlisten.push(await on("todos-changed", loadTodoCount));
   unlisten.push(await on<Run>("run-updated", upsertRun));
   unlisten.push(await on<string>("poll-error", (e) => (pollError.value = e)));
   unlisten.push(
@@ -108,6 +116,10 @@ onUnmounted(() => unlisten.forEach((u) => u()));
           <span class="nav-text">Inbox</span>
           <span v-if="unread" class="badge info">{{ unread }} new</span>
         </button>
+        <button class="nav-item" :class="{ active: view.kind === 'todos' }" @click="view = { kind: 'todos' }">
+          <span class="nav-text">Todos</span>
+          <span v-if="openTodos" class="tag">{{ openTodos }} open</span>
+        </button>
 
         <div class="hud-label nav-label">// Claude</div>
         <button class="nav-item" :class="{ active: view.kind === 'runs' }" @click="view = { kind: 'runs' }">
@@ -139,8 +151,18 @@ onUnmounted(() => unlisten.forEach((u) => u()));
         v-if="view.kind === 'target' && currentTarget"
         :key="currentTarget.id"
         :target="currentTarget"
+        :config="config!"
         @run-started="openRun"
       />
+      <div v-else-if="view.kind === 'todos' && config" class="todos-page">
+        <header>
+          <div class="hud-label">Comms // local only</div>
+          <h1><span class="glyph">◈</span>Todos</h1>
+          <span class="hud-label">Things too small for an issue. Promote one when it grows.</span>
+        </header>
+        <TodoPanel :config="config" @run-started="openRun" />
+      </div>
+      <ReleasesView v-else-if="view.kind === 'releases' && config" :config="config" />
       <InboxView v-else-if="view.kind === 'inbox' && config" :config="config" @run-started="openRun" />
       <RunsView
         v-else-if="view.kind === 'runs' && config"
@@ -294,6 +316,32 @@ nav {
 .main {
   overflow-y: auto;
   min-width: 0;
+}
+
+.todos-page {
+  padding: 24px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  max-width: 1000px;
+}
+
+.todos-page header {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.todos-page h1 {
+  margin: 2px 0;
+  font-size: 26px;
+  color: var(--heading);
+  text-shadow: var(--title-glow);
+}
+
+.todos-page .glyph {
+  color: var(--accent);
+  margin-right: 10px;
+  font-size: 0.8em;
 }
 
 .banner {

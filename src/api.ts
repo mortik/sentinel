@@ -122,6 +122,45 @@ export interface InboxItem {
   done: boolean;
 }
 
+export interface Todo {
+  id: string;
+  text: string;
+  notes: string;
+  targetId: string | null;
+  link: string | null;
+  done: boolean;
+  createdAt: string;
+  doneAt: string | null;
+}
+
+export interface RepoReleases {
+  repo: string;
+  url: string;
+  defaultBranch: string | null;
+  latestRelease: { tag: string; name: string | null; url: string; publishedAt: string | null; prerelease: boolean } | null;
+  unreleasedCommits: number | null;
+  releasePr: { number: number; title: string; url: string } | null;
+  environments: {
+    environment: string;
+    state: string | null;
+    refName: string | null;
+    sha: string;
+    createdAt: string;
+    creator: string | null;
+    logUrl: string | null;
+    environmentUrl: string | null;
+  }[];
+  workflowRuns: {
+    name: string;
+    status: string;
+    conclusion: string | null;
+    url: string;
+    branch: string | null;
+    event: string;
+    createdAt: string;
+  }[];
+}
+
 export interface InputStatus {
   ok: boolean;
   message: string;
@@ -224,6 +263,12 @@ export const api = {
   listInbox: (includeDone: boolean) => invoke<InboxItem[]>("list_inbox", { includeDone }),
   setInboxState: (ids: string[], state: { read?: boolean; done?: boolean }) =>
     invoke<void>("set_inbox_state", { ids, read: state.read ?? null, done: state.done ?? null }),
+  listTodos: (includeDone: boolean) => invoke<Todo[]>("list_todos", { includeDone }),
+  addTodo: (text: string, opts: { notes?: string; targetId?: string | null; link?: string | null } = {}) =>
+    invoke<Todo>("add_todo", { text, notes: opts.notes ?? null, targetId: opts.targetId ?? null, link: opts.link ?? null }),
+  updateTodo: (todo: Todo) => invoke<Todo>("update_todo", { todo }),
+  deleteTodo: (id: string) => invoke<void>("delete_todo", { id }),
+  promoteTodo: (id: string, repo: string) => invoke<Todo>("promote_todo", { id, repo }),
   inputStatus: () => invoke<Record<string, InputStatus>>("input_status"),
   testInput: (input: Input) => invoke<TestResult>("test_input", { input }),
   getRunEvents: (id: string) => invoke<RunEvent[]>("get_run_events", { id }),
