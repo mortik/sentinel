@@ -458,6 +458,284 @@ impl Gh {
     }
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReleaseInfo {
+    pub tag: String,
+    pub name: Option<String>,
+    pub url: String,
+    pub published_at: Option<String>,
+    pub prerelease: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvStatus {
+    pub environment: String,
+    pub state: Option<String>,
+    pub ref_name: Option<String>,
+    pub sha: String,
+    pub created_at: String,
+    pub creator: Option<String>,
+    pub log_url: Option<String>,
+    pub environment_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowRun {
+    pub name: String,
+    pub status: String,
+    pub conclusion: Option<String>,
+    pub url: String,
+    pub branch: Option<String>,
+    pub event: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrRef {
+    pub number: i64,
+    pub title: String,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoReleases {
+    pub repo: String,
+    pub url: String,
+    pub default_branch: Option<String>,
+    pub latest_release: Option<ReleaseInfo>,
+    /// Commits on the default branch since the latest release.
+    pub unreleased_commits: Option<i64>,
+    pub release_pr: Option<PrRef>,
+    /// Latest deployment per environment.
+    pub environments: Vec<EnvStatus>,
+    /// Recent runs of workflows whose name mentions deploy or release.
+    pub workflow_runs: Vec<WorkflowRun>,
+}
+
+fn safe_name(s: &str) -> bool {
+    !s.is_empty()
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+}
+
+impl Gh {
+    async fn rest(&self, path: &str) -> Result<Value> {
+        Ok(self
+            .http
+            .get(format!("{API}{path}"))
+            .bearer_auth(&self.token)
+            .header("Accept", "application/vnd.github+json")
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?)
+    }
+
+    async fn sector_repos(&self, target: &crate::config::Target) -> Result<Vec<String>> {
+        let selected = target.selected_repos();
+        let mut repos: Vec<String> = if target.is_repo() {
+            vec![target.scope.clone()]
+        } else if !selected.is_empty() {
+            selected.iter().map(|r| r.to_string()).collect()
+        } else {
+            let data = self
+                .graphql(
+                    r#"query($login: String!) { repositoryOwner(login: $login) {
+                        repositories(first: 20, isArchived: false, orderBy: { field: PUSHED_AT, direction: DESC }) {
+                          nodes { nameWithOwner }
+                        } } }"#,
+                    json!({ "login": target.scope }),
+                )
+                .await?;
+            data.pointer("/repositoryOwner/repositories/nodes")
+                .and_then(Value::as_array)
+                .map(|a| a.iter().map(|r| s(r, "/nameWithOwner")).collect())
+                .unwrap_or_default()
+        };
+        for r in target.repo_paths.keys().filter(|r| target.covers(r)) {
+            if !repos.iter().any(|x| x.eq_ignore_ascii_case(r)) {
+                repos.push(r.clone());
+            }
+        }
+        Ok(repos)
+    }
+
+    /// Releases, deployments and deploy workflow runs for a sector's repos.
+    /// Org sectors only list repos that release or deploy at all.
+    pub async fn releases(&self, target: &crate::config::Target) -> Result<Vec<RepoReleases>> {
+        let repos: Vec<(String, String)> = self
+            .sector_repos(target)
+            .await?
+            .into_iter()
+            .filter_map(|r| {
+                let (o, n) = r.split_once('/')?;
+                (safe_name(o) && safe_name(n)).then(|| (o.to_string(), n.to_string()))
+            })
+            .collect();
+        if repos.is_empty() {
+            return Ok(Vec::new());
+        }
+        let fields = r#"
+            nameWithOwner url
+            defaultBranchRef { name }
+            latestRelease { tagName name url publishedAt isPrerelease }
+            deployments(first: 40, orderBy: { field: CREATED_AT, direction: DESC }) { nodes {
+              environment createdAt commitOid ref { name } creator { login }
+              latestStatus { state logUrl environmentUrl }
+            } }"#;
+        let query = format!(
+            "query {{ {} }}",
+            repos
+                .iter()
+                .enumerate()
+                .map(|(i, (o, n))| format!(
+                    r#"r{i}: repository(owner: "{o}", name: "{n}") {{ {fields} }}"#
+                ))
+                .collect::<Vec<_>>()
+                .join("\n")
+        );
+        let data = self.graphql(&query, json!({})).await?;
+
+        let pr_search = format!(
+            r#"is:pr is:open label:"autorelease: pending" {}"#,
+            target.search_qualifier()
+        );
+        let prs = self
+            .graphql(
+                r#"query($q: String!) { search(type: ISSUE, query: $q, first: 50) { nodes {
+                    ... on PullRequest { number title url repository { nameWithOwner } } } } }"#,
+                json!({ "q": pr_search }),
+            )
+            .await
+            .ok();
+
+        let mut out = Vec::new();
+        for i in 0..repos.len() {
+            let r = &data[format!("r{i}")];
+            if r.is_null() {
+                continue;
+            }
+            let repo = s(r, "/nameWithOwner");
+            let latest_release =
+                r.get("latestRelease")
+                    .filter(|v| !v.is_null())
+                    .map(|l| ReleaseInfo {
+                        tag: s(l, "/tagName"),
+                        name: l["name"].as_str().map(String::from),
+                        url: s(l, "/url"),
+                        published_at: l["publishedAt"].as_str().map(String::from),
+                        prerelease: l["isPrerelease"].as_bool().unwrap_or(false),
+                    });
+            let mut environments: Vec<EnvStatus> = Vec::new();
+            for d in r
+                .pointer("/deployments/nodes")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
+                let env = s(d, "/environment");
+                if env.is_empty() || environments.iter().any(|e| e.environment == env) {
+                    continue;
+                }
+                environments.push(EnvStatus {
+                    environment: env,
+                    state: d
+                        .pointer("/latestStatus/state")
+                        .and_then(Value::as_str)
+                        .map(String::from),
+                    ref_name: d
+                        .pointer("/ref/name")
+                        .and_then(Value::as_str)
+                        .map(String::from),
+                    sha: s(d, "/commitOid"),
+                    created_at: s(d, "/createdAt"),
+                    creator: d
+                        .pointer("/creator/login")
+                        .and_then(Value::as_str)
+                        .map(String::from),
+                    log_url: d
+                        .pointer("/latestStatus/logUrl")
+                        .and_then(Value::as_str)
+                        .map(String::from),
+                    environment_url: d
+                        .pointer("/latestStatus/environmentUrl")
+                        .and_then(Value::as_str)
+                        .map(String::from),
+                });
+            }
+            let default_branch = r
+                .pointer("/defaultBranchRef/name")
+                .and_then(Value::as_str)
+                .map(String::from);
+            let unreleased_commits = match (&latest_release, &default_branch) {
+                (Some(rel), Some(branch)) => self
+                    .rest(&format!("/repos/{repo}/compare/{}...{branch}", rel.tag))
+                    .await
+                    .ok()
+                    .and_then(|c| c["ahead_by"].as_i64()),
+                _ => None,
+            };
+            let workflow_runs: Vec<WorkflowRun> = self
+                .rest(&format!("/repos/{repo}/actions/runs?per_page=40"))
+                .await
+                .ok()
+                .and_then(|v| v["workflow_runs"].as_array().cloned())
+                .unwrap_or_default()
+                .iter()
+                .filter(|w| {
+                    let name = w["name"].as_str().unwrap_or_default().to_lowercase();
+                    name.contains("deploy") || name.contains("release")
+                })
+                .take(6)
+                .map(|w| WorkflowRun {
+                    name: s(w, "/name"),
+                    status: s(w, "/status"),
+                    conclusion: w["conclusion"].as_str().map(String::from),
+                    url: s(w, "/html_url"),
+                    branch: w["head_branch"].as_str().map(String::from),
+                    event: s(w, "/event"),
+                    created_at: s(w, "/created_at"),
+                })
+                .collect();
+            let release_pr = prs
+                .as_ref()
+                .and_then(|p| p.pointer("/search/nodes").and_then(Value::as_array))
+                .and_then(|nodes| {
+                    nodes
+                        .iter()
+                        .find(|n| s(n, "/repository/nameWithOwner").eq_ignore_ascii_case(&repo))
+                })
+                .map(|n| PrRef {
+                    number: n["number"].as_i64().unwrap_or(0),
+                    title: s(n, "/title"),
+                    url: s(n, "/url"),
+                });
+
+            let relevant =
+                latest_release.is_some() || !environments.is_empty() || !workflow_runs.is_empty();
+            if target.is_repo() || relevant {
+                out.push(RepoReleases {
+                    url: s(r, "/url"),
+                    repo,
+                    default_branch,
+                    latest_release,
+                    unreleased_commits,
+                    release_pr,
+                    environments,
+                    workflow_runs,
+                });
+            }
+        }
+        Ok(out)
+    }
+}
+
 pub async fn resolve_token(configured: Option<&str>) -> Result<String> {
     if let Some(t) = configured.map(str::trim).filter(|t| !t.is_empty()) {
         return Ok(t.to_string());
@@ -504,6 +782,21 @@ mod tests {
                 v.items
                     .first()
                     .map(|i| (i.number, &i.issue_type, &i.projects))
+            );
+        }
+        let rel = gh.releases(&target).await.unwrap();
+        for r in &rel {
+            println!(
+                "release {} latest={:?} unreleased={:?} pr={:?} envs={:?} runs={}",
+                r.repo,
+                r.latest_release.as_ref().map(|l| &l.tag),
+                r.unreleased_commits,
+                r.release_pr.as_ref().map(|p| p.number),
+                r.environments
+                    .iter()
+                    .map(|e| (&e.environment, &e.state))
+                    .collect::<Vec<_>>(),
+                r.workflow_runs.len()
             );
         }
         let meta = gh.owner_meta(target.owner()).await.unwrap();

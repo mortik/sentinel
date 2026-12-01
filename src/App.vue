@@ -7,6 +7,7 @@ import RunsView from "./components/RunsView.vue";
 import SettingsView from "./components/SettingsView.vue";
 import InboxView from "./components/InboxView.vue";
 import TodoPanel from "./components/TodoPanel.vue";
+import ReleasesView from "./components/ReleasesView.vue";
 import SentinelLogo from "./components/SentinelLogo.vue";
 
 type View = { kind: "target"; id: string } | { kind: "inbox" } | { kind: "todos" } | { kind: "releases" } | { kind: "runs" } | { kind: "settings" };
@@ -110,6 +111,11 @@ onUnmounted(() => unlisten.forEach((u) => u()));
           <span class="tag">{{ t.scope.includes("/") ? "REPO" : "ORG" }}</span>
         </button>
         <p v-if="config && !config.targets.length" class="muted empty">No sectors yet. Add a target in Settings.</p>
+
+        <div class="hud-label nav-label">// Ops</div>
+        <button class="nav-item" :class="{ active: view.kind === 'releases' }" @click="view = { kind: 'releases' }">
+          <span class="nav-text">Releases</span>
+        </button>
 
         <div class="hud-label nav-label">// Comms</div>
         <button class="nav-item" :class="{ active: view.kind === 'inbox' }" @click="view = { kind: 'inbox' }">

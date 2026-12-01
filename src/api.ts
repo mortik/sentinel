@@ -258,6 +258,7 @@ export const api = {
   saveConfig: (config: Config) => invoke<Config>("save_config", { config }),
   getViewer: () => invoke<string>("get_viewer"),
   getOverview: (targetId: string) => invoke<Overview>("get_overview", { targetId }),
+  getReleases: (targetId: string) => invoke<RepoReleases[]>("get_releases", { targetId }),
   ownerMeta: (owner: string) => invoke<OwnerMeta>("owner_meta", { owner }),
   listRuns: () => invoke<Run[]>("list_runs"),
   listInbox: (includeDone: boolean) => invoke<InboxItem[]>("list_inbox", { includeDone }),

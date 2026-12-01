@@ -327,6 +327,7 @@ pub fn run() {
             get_viewer,
             get_overview,
             owner_meta,
+            get_releases,
             list_inbox,
             list_todos,
             add_todo,
