@@ -33,6 +33,14 @@ async fn save_config(state: State<'_, Shared>, config: Config) -> CmdResult<Conf
     Ok(state.config())
 }
 
+/// Saved on its own so switching themes never commits unsaved settings edits.
+#[tauri::command]
+async fn set_theme(state: State<'_, Shared>, theme: String) -> CmdResult<()> {
+    let mut cfg = state.config();
+    cfg.theme = theme;
+    state.save_config(cfg).await.map_err(err)
+}
+
 #[tauri::command]
 async fn get_viewer(state: State<'_, Shared>) -> CmdResult<String> {
     state.viewer().await.map_err(|e| format!("{e:#}"))
@@ -324,6 +332,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_config,
             save_config,
+            set_theme,
             get_viewer,
             get_overview,
             owner_meta,

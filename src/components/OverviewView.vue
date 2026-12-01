@@ -215,9 +215,9 @@ onUnmounted(() => unlisten?.());
 h1 {
   margin: 2px 0;
   font-size: 26px;
-  letter-spacing: 0.14em;
-  color: #eafcff;
-  text-shadow: 0 0 14px rgb(62 230 255 / 35%);
+  letter-spacing: var(--heading-tracking);
+  color: var(--heading);
+  text-shadow: var(--title-glow);
 }
 
 .glyph {
@@ -247,7 +247,7 @@ h2 {
   flex-direction: column;
   gap: 10px;
   border-color: var(--accent-dim);
-  box-shadow: 0 0 30px rgb(62 230 255 / 10%);
+  box-shadow: var(--glow);
 }
 
 .repo-input {
@@ -279,7 +279,7 @@ h2 {
 .card-head {
   padding: 10px 14px;
   border-bottom: 1px solid var(--border);
-  background: linear-gradient(90deg, rgb(62 230 255 / 8%), transparent 70%);
+  background: linear-gradient(90deg, rgb(var(--accent-rgb) / 8%), transparent 70%);
 }
 
 .hint {
@@ -326,7 +326,7 @@ ul {
   align-items: center;
   gap: 8px;
   padding: 9px 14px;
-  border-bottom: 1px solid rgb(62 230 255 / 7%);
+  border-bottom: 1px solid rgb(var(--accent-rgb) / 7%);
   transition: background 0.12s;
 }
 
@@ -351,7 +351,7 @@ ul {
 }
 
 .item:hover .title {
-  color: #eafcff;
+  color: var(--heading);
 }
 
 .kind {
@@ -386,7 +386,7 @@ ul {
   font-family: var(--font-mono);
   font-size: 10px;
   padding: 0 6px;
-  color: color-mix(in srgb, var(--c) 70%, white);
+  color: color-mix(in srgb, var(--c) 70%, var(--label-mix));
   background: color-mix(in srgb, var(--c) 14%, transparent);
   border: 1px solid color-mix(in srgb, var(--c) 50%, transparent);
 }

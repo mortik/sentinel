@@ -233,8 +233,8 @@ onUnmounted(() => unlisten.forEach((u) => u()));
 h1 {
   margin: 2px 0;
   font-size: 26px;
-  color: #eafcff;
-  text-shadow: 0 0 14px rgb(62 230 255 / 35%);
+  color: var(--heading);
+  text-shadow: var(--title-glow);
 }
 
 .glyph {
@@ -272,7 +272,7 @@ h1 {
 .chip.on {
   color: var(--accent);
   border-color: var(--accent);
-  background: rgb(62 230 255 / 12%);
+  background: rgb(var(--accent-rgb) / 12%);
 }
 
 .n {
@@ -301,11 +301,11 @@ h1 {
 }
 
 .tag.slack {
-  color: #e9a6ff;
+  color: var(--slack);
 }
 
 .tag.discord {
-  color: #8f9bff;
+  color: var(--discord);
 }
 
 .tag.feed {
@@ -365,7 +365,7 @@ h1 {
   display: flex;
   gap: 12px;
   padding: 11px 14px;
-  border-bottom: 1px solid rgb(62 230 255 / 7%);
+  border-bottom: 1px solid rgb(var(--accent-rgb) / 7%);
 }
 
 .item:last-child {
@@ -377,7 +377,7 @@ h1 {
 }
 
 .item.unread {
-  background: linear-gradient(90deg, rgb(62 230 255 / 7%), transparent 60%);
+  background: linear-gradient(90deg, rgb(var(--accent-rgb) / 7%), transparent 60%);
 }
 
 .item.unread .src {
@@ -408,7 +408,7 @@ h1 {
 }
 
 .author {
-  color: #eafcff;
+  color: var(--heading);
 }
 
 .mono {
@@ -425,7 +425,7 @@ h1 {
   margin-top: 3px;
   white-space: pre-wrap;
   word-break: break-word;
-  color: #b9d6e0;
+  color: var(--text-soft);
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;

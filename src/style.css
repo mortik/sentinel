@@ -6,28 +6,159 @@
 @import "@fontsource/jetbrains-mono/400.css";
 @import "@fontsource/jetbrains-mono/600.css";
 
-:root {
+/*
+ * Every visual decision a theme makes is a token here; components only read
+ * tokens. The Holo HUD is the default; the other themes override the set.
+ */
+:root,
+[data-theme="holo"] {
   --void: #03060c;
-  --bg: #060b14;
+  --page-bg:
+    radial-gradient(ellipse 80% 60% at 70% -10%, rgb(62 230 255 / 10%), transparent 60%),
+    radial-gradient(ellipse 60% 50% at -10% 110%, rgb(61 255 168 / 6%), transparent 60%),
+    linear-gradient(rgb(62 230 255 / 4%) 1px, transparent 1px) 0 0 / 32px 32px,
+    linear-gradient(90deg, rgb(62 230 255 / 4%) 1px, transparent 1px) 0 0 / 32px 32px,
+    #03060c;
   --bg-raised: rgb(9 20 34 / 78%);
   --bg-hover: rgb(62 230 255 / 7%);
+  --inset-bg: rgb(3 8 16 / 60%);
+  --input-bg: rgb(3 8 16 / 80%);
+  --log-bg: rgb(2 6 12 / 88%);
+  --sidebar-bg: linear-gradient(180deg, rgb(8 18 32 / 92%), rgb(4 10 20 / 92%));
+  --sidebar-shadow: inset -1px 0 0 rgb(62 230 255 / 6%), 8px 0 30px rgb(0 0 0 / 40%);
   --border: rgb(62 230 255 / 16%);
   --border-strong: rgb(62 230 255 / 38%);
   --text: #d3eef7;
+  --text-soft: #b9d6e0;
+  --heading: #eafcff;
   --muted: #6a8a9b;
   --accent: #3ee6ff;
+  --accent-rgb: 62 230 255;
   --accent-dim: rgb(62 230 255 / 55%);
-  --glow: 0 0 12px rgb(62 230 255 / 45%);
+  --accent-hover: #8af1ff;
+  --on-accent: #03060c;
   --ok: #3dffa8;
   --warn: #ffb547;
   --bad: #ff4d6d;
+  --slack: #e9a6ff;
+  --discord: #8f9bff;
+  --label-mix: white;
+  --glow: 0 0 12px rgb(62 230 255 / 45%);
+  --title-glow: 0 0 14px rgb(62 230 255 / 35%);
+  --logo-glow: drop-shadow(0 0 6px rgb(62 230 255 / 70%));
+  --dot-glow: 0 0 8px currentcolor;
+  --panel-blur: blur(6px);
+  --panel-brackets: block;
+  --scanlines: 1;
   --radius: 2px;
+  --heading-case: uppercase;
+  --heading-tracking: 0.14em;
+  --control-case: uppercase;
+  --control-tracking: 0.1em;
   --font-display: "Orbitron", "Rajdhani", sans-serif;
   --font-ui: "Rajdhani", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  --font-size: 15px;
   color-scheme: dark;
+}
+
+[data-theme="classic"] {
+  --void: #0d1117;
+  --page-bg: #0d1117;
+  --bg-raised: #161b22;
+  --bg-hover: rgb(177 186 196 / 8%);
+  --inset-bg: #0d1117;
+  --input-bg: #0d1117;
+  --log-bg: #0d1117;
+  --sidebar-bg: #010409;
+  --sidebar-shadow: none;
+  --border: #30363d;
+  --border-strong: #3d444d;
+  --text: #e6edf3;
+  --text-soft: #c9d1d9;
+  --heading: #f0f6fc;
+  --muted: #8d96a0;
+  --accent: #4493f8;
+  --accent-rgb: 68 147 248;
+  --accent-dim: rgb(68 147 248 / 60%);
+  --accent-hover: #5ba1f9;
+  --on-accent: #ffffff;
+  --ok: #3fb950;
+  --warn: #d29922;
+  --bad: #f85149;
+  --slack: #d2a8ff;
+  --discord: #a5b4fc;
+  --label-mix: white;
+  --glow: none;
+  --title-glow: none;
+  --logo-glow: none;
+  --dot-glow: none;
+  --panel-blur: none;
+  --panel-brackets: none;
+  --scanlines: 0;
+  --radius: 6px;
+  --heading-case: none;
+  --heading-tracking: 0;
+  --control-case: none;
+  --control-tracking: 0;
+  --font-display: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-ui: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-size: 14px;
+  color-scheme: dark;
+}
+
+/* Solarized (Ethan Schoonover), light. Body text uses base02/base01 instead of
+   base00 so long text keeps AA contrast on base3. */
+[data-theme="solarized-light"] {
+  --void: #eee8d5;
+  --page-bg: #eee8d5;
+  --bg-raised: #fdf6e3;
+  --bg-hover: rgb(38 139 210 / 7%);
+  --inset-bg: #f5efdc;
+  --input-bg: #fffbef;
+  --log-bg: #f5efdc;
+  --sidebar-bg: #e6dfc9;
+  --sidebar-shadow: none;
+  --border: #d9d1b8;
+  --border-strong: #c4bb9e;
+  --text: #073642;
+  --text-soft: #586e75;
+  --heading: #002b36;
+  --muted: #657b83;
+  --accent: #268bd2;
+  --accent-rgb: 38 139 210;
+  --accent-dim: rgb(38 139 210 / 55%);
+  --accent-hover: #1f78b8;
+  --on-accent: #fdf6e3;
+  --ok: #859900;
+  --warn: #b58900;
+  --bad: #dc322f;
+  --slack: #d33682;
+  --discord: #6c71c4;
+  --label-mix: #002b36;
+  --glow: none;
+  --title-glow: none;
+  --logo-glow: none;
+  --dot-glow: none;
+  --panel-blur: none;
+  --panel-brackets: none;
+  --scanlines: 0;
+  --radius: 4px;
+  --heading-case: none;
+  --heading-tracking: 0;
+  --control-case: none;
+  --control-tracking: 0;
+  --font-display: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-ui: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-size: 14px;
+  color-scheme: light;
+}
+
+:root {
   font-family: var(--font-ui);
-  font-size: 15px;
+  font-size: var(--font-size);
   font-weight: 500;
   line-height: 1.4;
   color: var(--text);
@@ -40,12 +171,7 @@
 
 body {
   margin: 0;
-  background:
-    radial-gradient(ellipse 80% 60% at 70% -10%, rgb(62 230 255 / 10%), transparent 60%),
-    radial-gradient(ellipse 60% 50% at -10% 110%, rgb(61 255 168 / 6%), transparent 60%),
-    linear-gradient(rgb(62 230 255 / 4%) 1px, transparent 1px) 0 0 / 32px 32px,
-    linear-gradient(90deg, rgb(62 230 255 / 4%) 1px, transparent 1px) 0 0 / 32px 32px,
-    var(--void);
+  background: var(--page-bg);
 }
 
 body::after {
@@ -56,10 +182,11 @@ body::after {
   z-index: 100;
   background: repeating-linear-gradient(to bottom, rgb(0 0 0 / 0%) 0 2px, rgb(0 0 0 / 18%) 2px 3px);
   mix-blend-mode: multiply;
+  opacity: var(--scanlines);
 }
 
 ::selection {
-  background: rgb(62 230 255 / 30%);
+  background: rgb(var(--accent-rgb) / 30%);
 }
 
 ::-webkit-scrollbar {
@@ -68,7 +195,7 @@ body::after {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgb(62 230 255 / 18%);
+  background: rgb(var(--accent-rgb) / 18%);
 }
 
 ::-webkit-scrollbar-track {
@@ -80,8 +207,8 @@ h2,
 h3 {
   font-family: var(--font-ui);
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
+  text-transform: var(--heading-case);
+  letter-spacing: var(--heading-tracking);
 }
 
 button,
@@ -96,9 +223,9 @@ button {
   font-family: var(--font-ui);
   font-weight: 600;
   font-size: 13px;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-  background: rgb(62 230 255 / 5%);
+  text-transform: var(--control-case);
+  letter-spacing: var(--control-tracking);
+  background: rgb(var(--accent-rgb) / 5%);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius);
   padding: 5px 14px;
@@ -111,7 +238,7 @@ button {
 }
 
 button:hover:not(:disabled) {
-  background: rgb(62 230 255 / 14%);
+  background: rgb(var(--accent-rgb) / 14%);
   border-color: var(--accent);
   box-shadow: var(--glow);
 }
@@ -129,25 +256,26 @@ button:disabled {
 button.primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: var(--void);
+  color: var(--on-accent);
   box-shadow: var(--glow);
 }
 
 button.primary:hover:not(:disabled) {
-  background: #8af1ff;
-  box-shadow: 0 0 20px rgb(62 230 255 / 70%);
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  box-shadow: var(--glow);
 }
 
 button.danger {
   color: var(--bad);
-  border-color: rgb(255 77 109 / 40%);
-  background: rgb(255 77 109 / 5%);
+  border-color: color-mix(in srgb, var(--bad) 40%, transparent);
+  background: color-mix(in srgb, var(--bad) 5%, transparent);
 }
 
 button.danger:hover:not(:disabled) {
-  background: rgb(255 77 109 / 14%);
+  background: color-mix(in srgb, var(--bad) 14%, transparent);
   border-color: var(--bad);
-  box-shadow: 0 0 12px rgb(255 77 109 / 40%);
+  box-shadow: none;
 }
 
 input,
@@ -156,7 +284,7 @@ textarea {
   font-family: var(--font-mono);
   font-size: 13px;
   font-weight: 400;
-  background: rgb(3 8 16 / 80%);
+  background: var(--input-bg);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 7px 9px;
@@ -165,10 +293,11 @@ textarea {
 
 input::placeholder,
 textarea::placeholder {
-  color: rgb(106 138 155 / 60%);
+  color: color-mix(in srgb, var(--muted) 65%, transparent);
 }
 
-input[type="checkbox"] {
+input[type="checkbox"],
+input[type="radio"] {
   width: auto;
   accent-color: var(--accent);
 }
@@ -211,19 +340,21 @@ pre {
   position: relative;
   background: var(--bg-raised);
   border: 1px solid var(--border);
-  backdrop-filter: blur(6px);
+  border-radius: var(--radius);
+  backdrop-filter: var(--panel-blur);
 }
 
 .panel::before,
 .panel::after {
   content: "";
+  display: var(--panel-brackets);
   position: absolute;
   width: 14px;
   height: 14px;
   pointer-events: none;
   border-color: var(--accent);
   border-style: solid;
-  filter: drop-shadow(0 0 4px rgb(62 230 255 / 70%));
+  filter: drop-shadow(0 0 4px rgb(var(--accent-rgb) / 70%));
 }
 
 .panel::before {
@@ -242,7 +373,7 @@ pre {
   font-family: var(--font-mono);
   font-size: 11px;
   text-transform: uppercase;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.12em;
   color: var(--muted);
 }
 
@@ -262,26 +393,26 @@ pre {
 
 .badge.ok {
   color: var(--ok);
-  border-color: rgb(61 255 168 / 40%);
-  background: rgb(61 255 168 / 6%);
+  border-color: color-mix(in srgb, var(--ok) 40%, transparent);
+  background: color-mix(in srgb, var(--ok) 7%, transparent);
 }
 
 .badge.warn {
   color: var(--warn);
-  border-color: rgb(255 181 71 / 40%);
-  background: rgb(255 181 71 / 6%);
+  border-color: color-mix(in srgb, var(--warn) 40%, transparent);
+  background: color-mix(in srgb, var(--warn) 7%, transparent);
 }
 
 .badge.bad {
   color: var(--bad);
-  border-color: rgb(255 77 109 / 45%);
-  background: rgb(255 77 109 / 7%);
+  border-color: color-mix(in srgb, var(--bad) 45%, transparent);
+  background: color-mix(in srgb, var(--bad) 7%, transparent);
 }
 
 .badge.info {
   color: var(--accent);
   border-color: var(--border-strong);
-  background: rgb(62 230 255 / 6%);
+  background: rgb(var(--accent-rgb) / 6%);
 }
 
 .badge.ok::before,
@@ -293,15 +424,16 @@ pre {
   height: 5px;
   border-radius: 50%;
   background: currentcolor;
-  box-shadow: 0 0 6px currentcolor;
+  box-shadow: var(--dot-glow);
 }
 
 .error {
   font-family: var(--font-mono);
   font-size: 12.5px;
   color: var(--bad);
-  background: rgb(255 77 109 / 6%);
-  border: 1px solid rgb(255 77 109 / 40%);
+  background: color-mix(in srgb, var(--bad) 6%, transparent);
+  border: 1px solid color-mix(in srgb, var(--bad) 40%, transparent);
+  border-radius: var(--radius);
   padding: 8px 12px;
   white-space: pre-wrap;
 }

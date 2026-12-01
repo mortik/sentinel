@@ -56,6 +56,7 @@ export interface Config {
   claudeBin: string;
   pollIntervalSecs: number;
   commentSignature: string;
+  theme: string;
   telegram: TelegramConfig;
   targets: Target[];
   inputs: Input[];
@@ -256,6 +257,7 @@ export interface ClaudeAccount {
 export const api = {
   getConfig: () => invoke<Config>("get_config"),
   saveConfig: (config: Config) => invoke<Config>("save_config", { config }),
+  setTheme: (theme: string) => invoke<void>("set_theme", { theme }),
   getViewer: () => invoke<string>("get_viewer"),
   getOverview: (targetId: string) => invoke<Overview>("get_overview", { targetId }),
   getReleases: (targetId: string) => invoke<RepoReleases[]>("get_releases", { targetId }),

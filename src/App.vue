@@ -9,6 +9,7 @@ import InboxView from "./components/InboxView.vue";
 import TodoPanel from "./components/TodoPanel.vue";
 import ReleasesView from "./components/ReleasesView.vue";
 import SentinelLogo from "./components/SentinelLogo.vue";
+import { applyTheme } from "./theme";
 
 type View = { kind: "target"; id: string } | { kind: "inbox" } | { kind: "todos" } | { kind: "releases" } | { kind: "runs" } | { kind: "settings" };
 
@@ -66,6 +67,7 @@ async function onSaved(c: Config) {
 
 onMounted(async () => {
   config.value = await api.getConfig();
+  applyTheme(config.value.theme);
   runs.value = await api.listRuns();
   const first = config.value.targets[0];
   if (first) view.value = { kind: "target", id: first.id };
@@ -189,9 +191,9 @@ onUnmounted(() => unlisten.forEach((u) => u()));
 }
 
 .sidebar {
-  background: linear-gradient(180deg, rgb(8 18 32 / 92%), rgb(4 10 20 / 92%));
+  background: var(--sidebar-bg);
   border-right: 1px solid var(--border);
-  box-shadow: inset -1px 0 0 rgb(62 230 255 / 6%), 8px 0 30px rgb(0 0 0 / 40%);
+  box-shadow: var(--sidebar-shadow);
   display: flex;
   flex-direction: column;
   padding: 18px 12px 14px;
@@ -213,7 +215,7 @@ onUnmounted(() => unlisten.forEach((u) => u()));
   width: 38px;
   height: 38px;
   color: var(--accent);
-  filter: drop-shadow(0 0 6px rgb(62 230 255 / 70%));
+  filter: var(--logo-glow);
   flex: none;
 }
 
@@ -221,9 +223,9 @@ onUnmounted(() => unlisten.forEach((u) => u()));
   font-family: var(--font-display);
   font-weight: 800;
   font-size: 17px;
-  letter-spacing: 0.28em;
+  letter-spacing: calc(var(--heading-tracking) * 2 + 0.06em);
   color: var(--accent);
-  text-shadow: 0 0 10px rgb(62 230 255 / 60%);
+  text-shadow: var(--title-glow);
 }
 
 nav {
@@ -257,9 +259,9 @@ nav {
 
 .nav-item.active {
   border-color: var(--accent-dim);
-  background: linear-gradient(90deg, rgb(62 230 255 / 14%), rgb(62 230 255 / 3%));
+  background: linear-gradient(90deg, rgb(var(--accent-rgb) / 14%), rgb(var(--accent-rgb) / 3%));
   color: var(--accent);
-  box-shadow: inset 0 0 14px rgb(62 230 255 / 10%);
+  box-shadow: inset 0 0 14px rgb(var(--accent-rgb) / 10%);
 }
 
 .nav-text {
@@ -310,7 +312,7 @@ nav {
   height: 6px;
   border-radius: 50%;
   background: currentcolor;
-  box-shadow: 0 0 8px currentcolor;
+  box-shadow: var(--dot-glow);
   animation: pulse 2s ease-in-out infinite;
 }
 

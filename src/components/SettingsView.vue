@@ -18,6 +18,7 @@ import {
   type Target,
   type TestResult,
 } from "../api";
+import { applyTheme, themes } from "../theme";
 
 const props = defineProps<{ config: Config }>();
 const emit = defineEmits<{ saved: [config: Config] }>();
@@ -28,6 +29,15 @@ const message = ref<{ ok: boolean; text: string } | null>(null);
 const accounts = reactive<Record<string, ClaudeAccount | string>>({});
 const loginCmds = reactive<Record<string, string>>({});
 const newRepo = reactive<Record<string, { repo: string; path: string }>>({});
+
+const theme = ref(props.config.theme || "holo");
+
+async function pickTheme(id: string) {
+  theme.value = id;
+  applyTheme(id);
+  await api.setTheme(id);
+  props.config.theme = id;
+}
 
 const statuses = reactive<Record<string, InputStatus>>({});
 const tests = reactive<Record<string, TestResult | string>>({});
@@ -163,6 +173,27 @@ async function save() {
       <span v-if="message" :class="message.ok ? 'muted' : 'error'">{{ message.text }}</span>
       <button class="primary" :disabled="saving" @click="save">{{ saving ? "Saving…" : "Save" }}</button>
     </header>
+
+    <section class="card panel">
+      <h2>Theme</h2>
+      <div class="themes" role="radiogroup" aria-label="Theme">
+        <button
+          v-for="t in themes"
+          :key="t.id"
+          class="theme"
+          :class="{ on: theme === t.id }"
+          role="radio"
+          :aria-checked="theme === t.id"
+          @click="pickTheme(t.id)"
+        >
+          <span class="swatch">
+            <span v-for="c in t.swatch" :key="c" :style="{ background: c }" />
+          </span>
+          <span class="theme-name">{{ t.name }}</span>
+          <span class="theme-desc">{{ t.description }}</span>
+        </button>
+      </div>
+    </section>
 
     <section class="card panel">
       <h2>General</h2>
@@ -587,8 +618,8 @@ async function save() {
 h1 {
   margin: 0;
   font-size: 26px;
-  color: #eafcff;
-  text-shadow: 0 0 14px rgb(62 230 255 / 35%);
+  color: var(--heading);
+  text-shadow: var(--title-glow);
 }
 
 h2 {
@@ -600,7 +631,7 @@ h2 {
 h3 {
   margin: 10px 0 0;
   padding-top: 12px;
-  border-top: 1px solid rgb(62 230 255 / 8%);
+  border-top: 1px solid rgb(var(--accent-rgb) / 8%);
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 600;
@@ -687,6 +718,57 @@ label.check {
   user-select: all;
 }
 
+.themes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 10px;
+}
+
+.theme {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 10px;
+  text-align: left;
+  color: var(--text);
+  border-color: var(--border);
+  background: var(--inset-bg);
+}
+
+.theme.on {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.swatch {
+  display: flex;
+  width: 100%;
+  height: 26px;
+  border-radius: 3px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+
+.swatch span {
+  flex: 1;
+}
+
+.theme-name {
+  font-weight: 700;
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 14px;
+}
+
+.theme-desc {
+  font-size: 12px;
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 500;
+  color: var(--muted);
+}
+
 .add-input {
   width: auto;
 }
@@ -725,7 +807,7 @@ label.check {
   height: 6px;
   border-radius: 50%;
   background: currentcolor;
-  box-shadow: 0 0 8px currentcolor;
+  box-shadow: var(--dot-glow);
   flex: none;
 }
 
@@ -769,7 +851,7 @@ label.check {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  background: rgb(3 8 16 / 60%);
+  background: var(--inset-bg);
 }
 
 .field {
@@ -816,7 +898,7 @@ label.check {
   gap: 8px;
   padding: 10px 12px;
   border: 1px dashed var(--border-strong);
-  background: rgb(3 8 16 / 60%);
+  background: var(--inset-bg);
 }
 
 .repo-name {
