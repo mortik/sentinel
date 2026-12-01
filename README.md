@@ -1,0 +1,99 @@
+# Sentinel
+
+A native desktop app (macOS, Linux, Windows; Tauri 2 + Vue 3) that shows what needs you on GitHub, per org or repo, and runs Claude Code on it — from the app, from GitHub comments, or from Telegram.
+
+## What it shows
+
+For each target (an org such as `fleetyards`, or a repo such as `fleetyards/fleetyards`):
+
+- **Review requested** — open PRs waiting on your review
+- **Assigned to you** — open issues assigned to you
+- **Your pull requests** — with CI and review state
+- **Mentions** — open items mentioning you that are not yours
+- **Unassigned issues** — open issues nobody has picked up
+
+Instead of the generic unassigned list, a target can define **open issue views**. Each view filters by:
+
+- issue type, e.g. `Epic` (search `type:`)
+- a ProjectV2 and its Status values, e.g. "Backlog"
+- assignee
+- extra search qualifiers
+
+The project status is filtered in the app, on up to 100 search results, because GitHub search cannot filter on it. Project views need a token with `read:project`.
+
+It refreshes on every poll (default 60 s) and sends a desktop notification for new issues and PRs.
+
+## Claude runs
+
+Every run is `claude -p` in stream-json mode, started in a fresh git worktree named `sentinel-<run-id>`:
+
+- an issue gets a new branch `claude/<number>-<run-id>`
+- a PR is checked out with `gh pr checkout`
+
+**Where the worktree goes**
+
+- It follows the repo's own convention: the folder holding its existing linked worktrees, else `.worktrees/`. You can override this per checkout.
+- A checkout can name a setup command (e.g. `bin/setup`), run in each new worktree, and a teardown command, run before *Remove worktree*.
+- A repo without a configured checkout is cloned once into Sentinel's data folder.
+
+**Blocked tools.** A tool call the run wasn't allowed to make is listed on the run. *Allow & continue* adds the suggested rule (e.g. `Bash(git push *)`) to the sector and resumes the session. GitHub and Telegram replies list the blocked calls too.
+
+Follow-ups resume the same Claude session in the same worktree.
+
+### One Claude account per target
+
+Each target can point at its own `CLAUDE_CONFIG_DIR`, so one org runs on a work subscription and another on a personal one. Log a directory in once:
+
+```sh
+CLAUDE_CONFIG_DIR=~/.claude-work claude auth login
+```
+
+Settings → *Check login* shows which account a directory is signed in to.
+
+### Starting a run
+
+- **Dashboard**: the *Claude* button on any item, or *Ask Claude…* for a whole repo.
+- **GitHub comment**: write a comment whose line starts with the trigger (default `/claude`):
+
+  ```
+  /claude fix the failing test and push to this branch
+  ```
+
+  Only the users on the target's allow-list can trigger a run (empty list = only you). The app reacts with 👀 and posts the result as a comment, signed with the configured signature. Another trigger comment on the same issue or PR continues that session.
+- **Telegram**: create a bot with @BotFather, enable it in Settings and add your chat id (the bot tells you the id when you first message it). Commands:
+  - `/overview`
+  - `/runs`
+  - `/run owner/repo#123 <request>`
+  - `/reply <run-id> <text>`
+  - `/log <run-id>`
+  - `/stop <run-id>`
+
+Runs are unattended and cannot ask for permission. Configure each target's permission mode and allowed tools (e.g. `Bash(gh *)`, `Bash(git push *)`) to match what its runs need.
+
+## Inbox
+
+Inputs feed one inbox, with unread state, desktop notifications, optional Telegram forwarding and a *Claude* action per item.
+
+- **Slack**: a user token (`xoxp-…`) from a workspace app. Your @mentions anywhere come from `search.messages`; watched channels come from `conversations.history`.
+- **Discord**: a bot with the Message Content intent on the Gateway. It picks up messages in watched channels, mentions of your user id, and DMs to the bot, live.
+- **JSON feed**: any endpoint returning a list. Set headers (e.g. `Authorization`), the path to the array, and dotted paths for id, title, body, author, created-at and link, or use a link template like `https://…/{id}`. The *Fleetyards feedback* preset is one such feed.
+
+The first fetch of a polled input is stored as already read, so adding an input doesn't flood you with history.
+
+## Development
+
+```sh
+npm install
+npm run tauri dev        # run the app
+npm run tauri build      # bundles for the current OS (.app/.dmg, .deb/.AppImage, .msi)
+cd src-tauri && cargo test --lib                 # unit tests
+cd src-tauri && cargo test --lib -- --ignored    # live read-only GitHub query check (uses `gh auth token`)
+```
+
+GitHub access uses the token from Settings, or falls back to `gh auth token`. Config lives in the OS app-config dir (`config.json`, mode 600); run history is in `state.sqlite` in the app-data dir.
+
+## Limitations
+
+- GitHub comments are found by polling the search API, so a trigger takes up to one poll interval plus search indexing lag (usually seconds) to start.
+- Only issue and PR conversation comments trigger runs, not inline review comments.
+- Runs stop when the app quits; they show as `interrupted` on the next start.
