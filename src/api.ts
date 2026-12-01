@@ -79,6 +79,7 @@ export interface DiscordSource {
 export interface FeedSource {
   kind: "feed";
   url: string;
+  token: string;
   headers: { name: string; value: string }[];
   itemsPath: string;
   idField: string;
@@ -89,6 +90,9 @@ export interface FeedSource {
   urlField: string;
   urlTemplate: string;
   intervalSecs: number;
+  method: "GET" | "POST";
+  body: string;
+  revisionField: string;
 }
 
 export type InputSource = SlackSource | DiscordSource | FeedSource;
@@ -285,6 +289,7 @@ export function newFeedSource(): FeedSource {
   return {
     kind: "feed",
     url: "",
+    token: "",
     headers: [],
     itemsPath: "items",
     idField: "id",
@@ -295,8 +300,19 @@ export function newFeedSource(): FeedSource {
     urlField: "url",
     urlTemplate: "",
     intervalSecs: 120,
+    method: "GET",
+    body: "",
+    revisionField: "",
   };
 }
+
+const appsignalQuery = `query($appId: String!, $limit: Int, $state: IncidentStateEnum) {
+  app(id: $appId) {
+    exceptionIncidents(limit: $limit, state: $state) {
+      number count lastOccurredAt exceptionName namespace actionNames firstBacktraceLine
+    }
+  }
+}`;
 
 export const inputPresets: { key: string; label: string; make: () => Input }[] = [
   {
@@ -317,7 +333,7 @@ export const inputPresets: { key: string; label: string; make: () => Input }[] =
       baseInput("Fleetyards feedback", {
         ...newFeedSource(),
         url: "https://admin.fleetyards.net/api/v1/feedback",
-        headers: [{ name: "Authorization", value: "Bearer " }],
+        headers: [{ name: "Authorization", value: "Bearer {token}" }],
         titleField: "featureName",
         bodyField: "message",
         authorField: "username",
@@ -325,6 +341,32 @@ export const inputPresets: { key: string; label: string; make: () => Input }[] =
         urlTemplate: "https://admin.fleetyards.net/feedback/{id}",
       }),
   },
+  {
+    key: "appsignal",
+    label: "AppSignal errors",
+    make: () =>
+      baseInput("AppSignal", {
+        ...newFeedSource(),
+        url: "https://appsignal.com/graphql?token={token}",
+        method: "POST",
+        body: JSON.stringify({ query: appsignalQuery, variables: { appId: "APP_ID", limit: 50, state: "OPEN" } }, null, 2),
+        itemsPath: "data.app.exceptionIncidents",
+        idField: "number",
+        titleField: "{exceptionName}",
+        bodyField: "{count}× in {namespace} · {actionNames.0}\n{firstBacktraceLine}",
+        authorField: "",
+        createdField: "lastOccurredAt",
+        urlField: "",
+        urlTemplate: "https://appsignal.com/ORG_SLUG/sites/APP_ID/exceptions/incidents/{number}",
+        revisionField: "count",
+      }),
+  },
 ];
 
 export const sourceTag: Record<InputSource["kind"], string> = { slack: "SLK", discord: "DSC", feed: "FEED" };
+
+export function reposOfTarget(target: Target | undefined): string[] {
+  if (!target) return [];
+  const repos = Object.keys(target.repoPaths);
+  return target.scope.includes("/") && !repos.includes(target.scope) ? [target.scope, ...repos] : repos;
+}

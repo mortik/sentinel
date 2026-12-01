@@ -60,6 +60,30 @@ pub struct InboxItem {
     pub received_at: String,
     pub read: bool,
     pub done: bool,
+    #[serde(default)]
+    pub revision: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stored {
+    New,
+    /// Seen before, but its revision changed: updated and unread again.
+    Resurfaced,
+    Unchanged,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Todo {
+    pub id: String,
+    pub text: String,
+    pub notes: String,
+    pub target_id: Option<String>,
+    /// Where the todo went: a promoted issue, or the source it was saved from.
+    pub link: Option<String>,
+    pub done: bool,
+    pub created_at: String,
+    pub done_at: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -106,6 +130,12 @@ impl Db {
             .exists([])?;
         if !has_denials {
             conn.execute("ALTER TABLE runs ADD COLUMN denials TEXT", [])?;
+        }
+        let has_revision: bool = conn
+            .prepare("SELECT 1 FROM pragma_table_info('inbox') WHERE name = 'revision'")?
+            .exists([])?;
+        if !has_revision {
+            conn.execute("ALTER TABLE inbox ADD COLUMN revision TEXT", [])?;
         }
         // A crash or quit leaves runs marked running; their processes are gone.
         conn.execute(
@@ -327,23 +357,43 @@ pub fn new_run(
 }
 
 impl Db {
-    /// Returns true when the item was not stored before.
-    pub fn insert_inbox(&self, item: &InboxItem) -> Result<bool> {
-        let n = self.0.lock().unwrap().execute(
-            "INSERT OR IGNORE INTO inbox (id, input_id, kind, channel, title, body, url, author, created_at, received_at, read, done)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
-            params![
-                item.id, item.input_id, item.kind, item.channel, item.title, item.body, item.url, item.author,
-                item.created_at, item.received_at, item.read, item.done
-            ],
-        )?;
-        Ok(n == 1)
+    pub fn store_inbox(&self, item: &InboxItem) -> Result<Stored> {
+        let conn = self.0.lock().unwrap();
+        let existing: Option<Option<String>> = conn
+            .query_row(
+                "SELECT revision FROM inbox WHERE id = ?1",
+                [&item.id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        match existing {
+            None => {
+                conn.execute(
+                    "INSERT INTO inbox (id, input_id, kind, channel, title, body, url, author, created_at, received_at, read, done, revision)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                    params![
+                        item.id, item.input_id, item.kind, item.channel, item.title, item.body, item.url, item.author,
+                        item.created_at, item.received_at, item.read, item.done, item.revision
+                    ],
+                )?;
+                Ok(Stored::New)
+            }
+            Some(old) if item.revision.is_some() && old != item.revision => {
+                conn.execute(
+                    "UPDATE inbox SET title = ?2, body = ?3, url = ?4, author = ?5, created_at = ?6, received_at = ?7,
+                       revision = ?8, read = 0, done = 0 WHERE id = ?1",
+                    params![item.id, item.title, item.body, item.url, item.author, item.created_at, item.received_at, item.revision],
+                )?;
+                Ok(Stored::Resurfaced)
+            }
+            Some(_) => Ok(Stored::Unchanged),
+        }
     }
 
     pub fn list_inbox(&self, include_done: bool, limit: i64) -> Result<Vec<InboxItem>> {
         let conn = self.0.lock().unwrap();
         let mut stmt = conn.prepare(
-            "SELECT id, input_id, kind, channel, title, body, url, author, created_at, received_at, read, done
+            "SELECT id, input_id, kind, channel, title, body, url, author, created_at, received_at, read, done, revision
              FROM inbox WHERE (?1 OR done = 0) ORDER BY created_at DESC LIMIT ?2",
         )?;
         let rows = stmt.query_map(params![include_done, limit], |r| {
@@ -360,6 +410,7 @@ impl Db {
                 received_at: r.get(9)?,
                 read: r.get(10)?,
                 done: r.get(11)?,
+                revision: r.get(12)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)

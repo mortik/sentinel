@@ -2,7 +2,7 @@ use super::NewItem;
 use crate::config::{FeedConfig, Input};
 use crate::db::InboxItem;
 use anyhow::{Context, Result, anyhow};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::time::Duration;
 
 pub fn lookup<'a>(v: &'a Value, path: &str) -> Option<&'a Value> {
@@ -46,6 +46,47 @@ pub fn render(template: &str, item: &Value) -> String {
     out
 }
 
+/// A mapping is a dotted path, or a template when it contains `{…}`.
+pub fn field(item: &Value, spec: &str) -> Option<String> {
+    if spec.contains('{') {
+        Some(render(spec.trim(), item)).filter(|s| !s.trim().is_empty())
+    } else {
+        text(item, spec)
+    }
+}
+
+fn percent_encode(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+/// Fills `{token}` in the request parts: URL-encoded in the URL, JSON-escaped
+/// in the body, verbatim in headers.
+pub fn with_token(cfg: &FeedConfig) -> (String, String, Vec<(String, String)>) {
+    let token = cfg.token.trim();
+    let json_token = serde_json::to_string(token).unwrap_or_default();
+    let url = cfg.url.trim().replace("{token}", &percent_encode(token));
+    let body = cfg.body.replace("{token}", json_token.trim_matches('"'));
+    let headers = cfg
+        .headers
+        .iter()
+        .filter(|h| !h.name.trim().is_empty())
+        .map(|h| {
+            (
+                h.name.trim().to_string(),
+                h.value.trim().replace("{token}", token),
+            )
+        })
+        .collect();
+    (url, body, headers)
+}
+
 pub async fn fetch(input: &Input, cfg: &FeedConfig) -> Result<Vec<InboxItem>> {
     if cfg.url.trim().is_empty() {
         return Err(anyhow!("no URL configured"));
@@ -54,13 +95,23 @@ pub async fn fetch(input: &Input, cfg: &FeedConfig) -> Result<Vec<InboxItem>> {
         .user_agent("sentinel")
         .timeout(Duration::from_secs(30))
         .build()?;
-    let mut req = http
-        .get(cfg.url.trim())
-        .header("Accept", "application/json");
-    for h in cfg.headers.iter().filter(|h| !h.name.trim().is_empty()) {
-        req = req.header(h.name.trim(), h.value.trim());
+    let (url, body, headers) = with_token(cfg);
+    let mut req = if cfg.method.eq_ignore_ascii_case("POST") {
+        let body: Value = if body.trim().is_empty() {
+            json!({})
+        } else {
+            serde_json::from_str(&body).context("the request body is not valid JSON")?
+        };
+        http.post(&url).json(&body)
+    } else {
+        http.get(&url)
     }
-    let res = req.send().await?;
+    .header("Accept", "application/json");
+    for (name, value) in headers {
+        req = req.header(name, value);
+    }
+    // reqwest errors print the URL, which may carry the token.
+    let res = req.send().await.map_err(|e| e.without_url())?;
     let status = res.status();
     if !status.is_success() {
         let body: String = res
@@ -75,22 +126,23 @@ pub async fn fetch(input: &Input, cfg: &FeedConfig) -> Result<Vec<InboxItem>> {
     let v: Value = res.json().await.context("response is not JSON")?;
     let list = lookup(&v, &cfg.items_path)
         .and_then(Value::as_array)
-        .ok_or_else(|| {
-            anyhow!(
+        .ok_or_else(|| match v.get("errors").filter(|e| !e.is_null()) {
+            Some(errors) => anyhow!("the API returned errors: {errors}"),
+            None => anyhow!(
                 "`{}` does not point at an array in the response",
                 cfg.items_path
-            )
+            ),
         })?;
     let now = chrono::Utc::now().to_rfc3339();
     Ok(list
         .iter()
         .filter_map(|it| {
-            let id = text(it, &cfg.id_field)?;
-            let title = text(it, &cfg.title_field);
-            let body = text(it, &cfg.body_field)
+            let id = field(it, &cfg.id_field)?;
+            let title = field(it, &cfg.title_field);
+            let body = field(it, &cfg.body_field)
                 .or_else(|| title.clone())
                 .unwrap_or_default();
-            let url = text(it, &cfg.url_field).or_else(|| {
+            let url = field(it, &cfg.url_field).or_else(|| {
                 (!cfg.url_template.trim().is_empty()).then(|| render(cfg.url_template.trim(), it))
             });
             Some(
@@ -100,8 +152,9 @@ pub async fn fetch(input: &Input, cfg: &FeedConfig) -> Result<Vec<InboxItem>> {
                     title,
                     body,
                     url,
-                    author: text(it, &cfg.author_field),
-                    created_at: text(it, &cfg.created_field).unwrap_or_else(|| now.clone()),
+                    author: field(it, &cfg.author_field),
+                    created_at: field(it, &cfg.created_field).unwrap_or_else(|| now.clone()),
+                    revision: field(it, &cfg.revision_field),
                 }
                 .into_item(input),
             )
@@ -120,6 +173,42 @@ mod tests {
         assert_eq!(lookup(&v, "data.items.0.user.name"), Some(&json!("ana")));
         assert_eq!(lookup(&v, ""), Some(&v));
         assert_eq!(lookup(&v, "data.missing"), None);
+    }
+
+    #[test]
+    fn field_path_or_template() {
+        let v = json!({ "count": 4, "namespace": "web", "actionNames": ["Ships#index"] });
+        assert_eq!(field(&v, "count").as_deref(), Some("4"));
+        assert_eq!(
+            field(&v, "{count}× in {namespace} · {actionNames.0}").as_deref(),
+            Some("4× in web · Ships#index")
+        );
+        assert_eq!(field(&v, "{missing}"), None);
+        assert_eq!(field(&v, ""), None);
+    }
+
+    #[test]
+    fn token_is_filled_per_context() {
+        let cfg = FeedConfig {
+            url: "https://x.test/graphql?token={token}".into(),
+            token: "a b&\"c".into(),
+            body: r#"{"auth":"{token}"}"#.into(),
+            headers: vec![crate::config::Header {
+                name: "Authorization".into(),
+                value: "Bearer {token}".into(),
+            }],
+            ..Default::default()
+        };
+        let (url, body, headers) = with_token(&cfg);
+        assert_eq!(url, "https://x.test/graphql?token=a%20b%26%22c");
+        assert_eq!(
+            serde_json::from_str::<Value>(&body).unwrap()["auth"],
+            "a b&\"c"
+        );
+        assert_eq!(
+            headers,
+            vec![("Authorization".to_string(), "Bearer a b&\"c".to_string())]
+        );
     }
 
     #[test]
@@ -154,7 +243,7 @@ mod live {
         };
         let input = Input {
             label: "test".into(),
-            source: InputSource::Feed(cfg.clone()),
+            source: InputSource::Feed(Box::new(cfg.clone())),
             ..Default::default()
         };
         let items = fetch(&input, &cfg).await.unwrap();

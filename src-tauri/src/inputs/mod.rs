@@ -35,6 +35,7 @@ pub struct NewItem {
     pub url: Option<String>,
     pub author: Option<String>,
     pub created_at: String,
+    pub revision: Option<String>,
 }
 
 impl NewItem {
@@ -52,6 +53,7 @@ impl NewItem {
             received_at: chrono::Utc::now().to_rfc3339(),
             read: false,
             done: false,
+            revision: self.revision,
         }
     }
 }
@@ -84,15 +86,19 @@ pub async fn ingest(
         if silent {
             item.read = true;
         }
-        if !state.db.insert_inbox(&item)? || silent {
+        let stored = state.db.store_inbox(&item)?;
+        if stored == crate::db::Stored::Unchanged || silent {
             continue;
         }
         fresh += 1;
-        let source = item
+        let mut source = item
             .channel
             .as_deref()
             .map(|c| format!("{} · {c}", input.label))
             .unwrap_or_else(|| input.label.clone());
+        if stored == crate::db::Stored::Resurfaced {
+            source.push_str(" · again");
+        }
         let line = match (&item.author, &item.title) {
             (Some(a), Some(t)) => format!("{a}: {t}"),
             (Some(a), None) => format!("{a}: {}", item.body),

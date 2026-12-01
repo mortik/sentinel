@@ -269,6 +269,7 @@ async fn collect(
                         .or_else(|| Some(permalink(&auth.team_url, chan, ts))),
                     author: Some(author),
                     created_at: ts_to_rfc3339(ts),
+                    revision: None,
                 }
                 .into_item(input),
             );
@@ -318,6 +319,7 @@ async fn collect(
                     url: Some(permalink(&auth.team_url, &id, ts)),
                     author: Some(author),
                     created_at: ts_to_rfc3339(ts),
+                    revision: None,
                 }
                 .into_item(input),
             );

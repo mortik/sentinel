@@ -70,6 +70,7 @@ fn message_item(input: &Input, m: &Value, channel: Option<String>) -> Option<cra
                 .as_str()
                 .map(String::from)
                 .unwrap_or_else(|| chrono::Utc::now().to_rfc3339()),
+            revision: None,
         }
         .into_item(input),
     )

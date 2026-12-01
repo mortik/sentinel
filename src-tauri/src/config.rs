@@ -50,7 +50,7 @@ impl Default for Input {
             notify: true,
             forward_telegram: false,
             target_id: None,
-            source: InputSource::Feed(FeedConfig::default()),
+            source: InputSource::Feed(Box::default()),
         }
     }
 }
@@ -60,7 +60,7 @@ impl Default for Input {
 pub enum InputSource {
     Slack(SlackConfig),
     Discord(DiscordConfig),
-    Feed(FeedConfig),
+    Feed(Box<FeedConfig>),
 }
 
 impl InputSource {
@@ -105,6 +105,12 @@ pub struct Header {
 #[serde(default, rename_all = "camelCase")]
 pub struct FeedConfig {
     pub url: String,
+    /// Substituted for `{token}` in the URL, header values and body, so the
+    /// secret has one masked field however the API wants it sent.
+    pub token: String,
+    /// GET or POST; POST sends `body` as JSON, which covers GraphQL APIs.
+    pub method: String,
+    pub body: String,
     pub headers: Vec<Header>,
     /// Path to the item array, e.g. `items` or `data.results`; empty = the response itself.
     pub items_path: String,
@@ -116,6 +122,8 @@ pub struct FeedConfig {
     pub url_field: String,
     /// Used when `url_field` is empty, e.g. `https://example.com/feedback/{id}`.
     pub url_template: String,
+    /// When this value changes, a stored item comes back as unread, even if done.
+    pub revision_field: String,
     pub interval_secs: u64,
 }
 
@@ -123,6 +131,9 @@ impl Default for FeedConfig {
     fn default() -> Self {
         Self {
             url: String::new(),
+            token: String::new(),
+            method: "GET".into(),
+            body: String::new(),
             headers: Vec::new(),
             items_path: "items".into(),
             id_field: "id".into(),
@@ -132,6 +143,7 @@ impl Default for FeedConfig {
             created_field: "createdAt".into(),
             url_field: "url".into(),
             url_template: String::new(),
+            revision_field: String::new(),
             interval_secs: 120,
         }
     }

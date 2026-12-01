@@ -283,8 +283,9 @@ async function save() {
 
       <template v-else>
         <p class="muted small">
-          Polls any JSON endpoint that lists items and maps fields by dotted path (<code>user.name</code>, <code>data.0.id</code>). The
-          URL template fills <code>{field}</code> placeholders from each item.
+          Polls any JSON or GraphQL endpoint that lists items. Map fields by dotted path (<code>user.name</code>,
+          <code>data.0.id</code>) or by template (<code>{count}× in {namespace}</code>). When the revision field changes, an item
+          comes back as unread, even after you marked it done. That suits error incidents that recur.
         </p>
         <div class="cols">
           <label class="wide">
@@ -292,10 +293,25 @@ async function save() {
             <input v-model="input.source.url" placeholder="https://example.com/api/items?state=open" />
           </label>
           <label>
+            Method
+            <select v-model="input.source.method">
+              <option value="GET">GET</option>
+              <option value="POST">POST (JSON body)</option>
+            </select>
+          </label>
+          <label>
             Every (seconds)
             <input v-model.number="input.source.intervalSecs" type="number" min="30" />
           </label>
         </div>
+        <label v-if="input.source.method === 'POST'">
+          Request body (JSON)
+          <textarea v-model="input.source.body" rows="6" spellcheck="false" />
+        </label>
+        <label>
+          Token
+          <input v-model="input.source.token" type="password" placeholder="Used wherever {token} appears below" />
+        </label>
         <div class="field">
           <span class="field-label">Headers</span>
           <div v-for="(h, hi) in input.source.headers" :key="hi" class="row">
@@ -314,6 +330,7 @@ async function save() {
           <label>Created at<input v-model="input.source.createdField" /></label>
           <label>Link field<input v-model="input.source.urlField" /></label>
           <label>Link template<input v-model="input.source.urlTemplate" placeholder="https://…/{id}" /></label>
+          <label>Revision<input v-model="input.source.revisionField" placeholder="e.g. count" /></label>
         </div>
       </template>
 
