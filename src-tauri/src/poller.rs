@@ -81,7 +81,7 @@ async fn poll_once(state: &Shared) -> Result<()> {
             )
             .await?;
 
-        for item in items {
+        for item in items.into_iter().filter(|i| target.covers(&i.repo)) {
             let created = parse_ts(&item.created_at);
             if target.notify_new_items
                 && created.is_some_and(|c| c >= since)

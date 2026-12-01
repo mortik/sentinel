@@ -81,6 +81,7 @@ pub struct ProjectMeta {
 pub struct OwnerMeta {
     pub issue_types: Vec<String>,
     pub projects: Vec<ProjectMeta>,
+    pub repos: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -265,6 +266,15 @@ impl Gh {
         });
         let mut o = main?;
         o.views = views;
+        let keep = |items: &mut Vec<Item>| items.retain(|i| target.covers(&i.repo));
+        keep(&mut o.reviews);
+        keep(&mut o.my_prs);
+        keep(&mut o.assigned);
+        keep(&mut o.mentioned);
+        keep(&mut o.unassigned);
+        for v in &mut o.views {
+            keep(&mut v.items);
+        }
         Ok(o)
     }
 
@@ -354,7 +364,8 @@ impl Gh {
 
     /// Issue types and projects (with their Status options) of an org or user.
     pub async fn owner_meta(&self, owner: &str) -> Result<OwnerMeta> {
-        let projects = r#"projectsV2(first: 50, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes {
+        let projects = r#"repositories(first: 100, isArchived: false, orderBy: { field: PUSHED_AT, direction: DESC }) { nodes { nameWithOwner } }
+        projectsV2(first: 50, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes {
             number title closed
             field(name: "Status") { ... on ProjectV2SingleSelectField { options { name } } }
         } }"#;
@@ -377,6 +388,10 @@ impl Gh {
                 .unwrap_or_default()
         };
         Ok(OwnerMeta {
+            repos: arr("/repositories/nodes")
+                .iter()
+                .map(|r| s(r, "/nameWithOwner"))
+                .collect(),
             issue_types: arr("/issueTypes/nodes")
                 .iter()
                 .map(|t| s(t, "/name"))

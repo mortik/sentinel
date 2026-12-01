@@ -236,6 +236,8 @@ pub struct Target {
     pub notify_new_items: bool,
     /// Custom open-issue sections; when non-empty they replace "Unassigned issues".
     pub views: Vec<IssueView>,
+    /// For an org sector: only these `owner/repo`s. Empty = every repo.
+    pub repos: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -324,6 +326,7 @@ impl Default for Target {
             watch_comments: true,
             notify_new_items: true,
             views: Vec::new(),
+            repos: Vec::new(),
         }
     }
 }
@@ -337,9 +340,33 @@ impl Target {
         self.scope.split('/').next().unwrap_or(&self.scope)
     }
 
-    pub fn search_qualifier(&self) -> String {
+    pub fn selected_repos(&self) -> Vec<&str> {
         if self.is_repo() {
-            format!("repo:{}", self.scope)
+            return Vec::new();
+        }
+        self.repos
+            .iter()
+            .map(|r| r.trim())
+            .filter(|r| r.contains('/'))
+            .collect()
+    }
+
+    /// GitHub search caps a query at 256 characters, and the other qualifiers
+    /// need room; a longer repo selection searches the org and filters the
+    /// results with `covers` instead.
+    pub fn search_qualifier(&self) -> String {
+        const REPO_LIST_BUDGET: usize = 120;
+        if self.is_repo() {
+            return format!("repo:{}", self.scope);
+        }
+        let selected = self.selected_repos();
+        let list = selected
+            .iter()
+            .map(|r| format!("repo:{r}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        if !selected.is_empty() && list.len() <= REPO_LIST_BUDGET {
+            list
         } else {
             format!("org:{}", self.scope)
         }
@@ -347,12 +374,14 @@ impl Target {
 
     pub fn covers(&self, repo: &str) -> bool {
         if self.is_repo() {
-            self.scope.eq_ignore_ascii_case(repo)
-        } else {
-            repo.split('/')
-                .next()
-                .is_some_and(|owner| owner.eq_ignore_ascii_case(&self.scope))
+            return self.scope.eq_ignore_ascii_case(repo);
         }
+        let in_org = repo
+            .split('/')
+            .next()
+            .is_some_and(|owner| owner.eq_ignore_ascii_case(&self.scope));
+        let selected = self.selected_repos();
+        in_org && (selected.is_empty() || selected.iter().any(|r| r.eq_ignore_ascii_case(repo)))
     }
 
     pub fn checkout(&self, repo: &str) -> Option<Checkout> {
@@ -410,4 +439,44 @@ pub fn save(path: &Path, config: &Config) -> anyhow::Result<()> {
         let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn org(repos: &[&str]) -> Target {
+        Target {
+            scope: "acme".into(),
+            repos: repos.iter().map(|r| r.to_string()).collect(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn org_without_selection_covers_every_repo() {
+        let t = org(&[]);
+        assert_eq!(t.search_qualifier(), "org:acme");
+        assert!(t.covers("acme/anything"));
+        assert!(!t.covers("other/anything"));
+    }
+
+    #[test]
+    fn selected_repos_narrow_search_and_coverage() {
+        let t = org(&["acme/web", "acme/api"]);
+        assert_eq!(t.search_qualifier(), "repo:acme/web repo:acme/api");
+        assert!(t.covers("ACME/web"));
+        assert!(!t.covers("acme/docs"));
+    }
+
+    #[test]
+    fn long_selection_falls_back_to_org_search() {
+        let many: Vec<String> = (0..12)
+            .map(|i| format!("acme/repository-number-{i}"))
+            .collect();
+        let t = org(&many.iter().map(String::as_str).collect::<Vec<_>>());
+        assert_eq!(t.search_qualifier(), "org:acme");
+        assert!(t.covers("acme/repository-number-3"));
+        assert!(!t.covers("acme/web"));
+    }
 }

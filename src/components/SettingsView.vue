@@ -86,6 +86,22 @@ function meta(t: Target): OwnerMeta | null {
   return m && typeof m !== "string" ? m : null;
 }
 
+const selecting = reactive<Record<string, boolean>>({});
+
+function selectRepos(t: Target) {
+  selecting[t.id] = true;
+  if (!meta(t)) loadMeta(t);
+}
+
+function clearRepos(t: Target) {
+  selecting[t.id] = false;
+  t.repos.splice(0);
+}
+
+function repoQualifierTooLong(t: Target) {
+  return t.repos.map((r) => `repo:${r}`).join(" ").length > 120;
+}
+
 function projectStatuses(t: Target, v: IssueView): string[] {
   return meta(t)?.projects.find((p) => p.number === v.project)?.statuses ?? [];
 }
@@ -418,6 +434,38 @@ async function save() {
           <input v-model="t.label" :placeholder="t.scope || 'Display name'" />
         </label>
       </div>
+
+      <template v-if="t.scope && !t.scope.includes('/')">
+        <h3>Repositories</h3>
+        <div class="row toggles">
+          <label class="check">
+            <input type="radio" :checked="!t.repos.length && !selecting[t.id]" @change="clearRepos(t)" /> Every repo in {{ t.scope }}
+          </label>
+          <label class="check">
+            <input type="radio" :checked="t.repos.length > 0 || !!selecting[t.id]" @change="selectRepos(t)" /> Only selected repos
+          </label>
+        </div>
+        <template v-if="t.repos.length || selecting[t.id]">
+          <div v-if="meta(t)?.repos.length" class="chips">
+            <label v-for="r in meta(t)!.repos" :key="r" class="chip" :class="{ on: t.repos.includes(r) }">
+              <input type="checkbox" :checked="t.repos.includes(r)" @change="toggle(t.repos, r)" />
+              {{ r.split("/")[1] }}
+            </label>
+          </div>
+          <template v-else>
+            <input
+              :value="t.repos.join(', ')"
+              placeholder="owner/repo, owner/other"
+              @change="t.repos = list(($event.target as HTMLInputElement).value)"
+            />
+            <div><button @click="loadMeta(t)">Load repos from GitHub</button></div>
+          </template>
+          <p v-if="repoQualifierTooLong(t)" class="muted small">
+            That selection is too long for one GitHub search, so Sentinel searches the whole org and filters the results. A very
+            busy org can push some matches past the result limit.
+          </p>
+        </template>
+      </template>
 
       <h3>Claude account</h3>
       <div class="row">

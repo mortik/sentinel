@@ -21,6 +21,7 @@ export interface Target {
   watchComments: boolean;
   notifyNewItems: boolean;
   views: IssueView[];
+  repos: string[];
 }
 
 export interface Checkout {
@@ -49,6 +50,7 @@ export interface IssueView {
 export interface OwnerMeta {
   issueTypes: string[];
   projects: { number: number; title: string; statuses: string[] }[];
+  repos: string[];
 }
 
 export interface Config {
@@ -306,6 +308,7 @@ export function newTarget(): Target {
     watchComments: true,
     notifyNewItems: true,
     views: [],
+    repos: [],
   };
 }
 

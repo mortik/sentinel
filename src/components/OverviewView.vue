@@ -126,7 +126,7 @@ onUnmounted(() => unlisten?.());
       <div>
         <div class="hud-label">Sector // {{ target.scope.includes("/") ? "repository" : "organization" }}</div>
         <h1><span class="glyph">◈</span>{{ target.label || target.scope }}</h1>
-        <span class="hud-label">{{ target.scope }}<template v-if="overview"> · synced {{ timeAgo(overview.fetchedAt) }} ago</template></span>
+        <span class="hud-label">{{ target.scope }}<template v-if="target.repos?.length"> · {{ target.repos.length }} selected repo{{ target.repos.length === 1 ? "" : "s" }}</template><template v-if="overview"> · synced {{ timeAgo(overview.fetchedAt) }} ago</template></span>
       </div>
       <span class="spacer" />
       <button @click="ask(null)">Ask Claude…</button>
