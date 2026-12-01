@@ -228,7 +228,9 @@ button {
   background: rgb(var(--accent-rgb) / 5%);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius);
-  padding: 5px 14px;
+  /* Same height as a text field or select, so they line up in a row. */
+  padding: 7px 14px;
+  line-height: 1.4;
   cursor: pointer;
   color: var(--accent);
   transition:
@@ -294,6 +296,35 @@ textarea {
 input::placeholder,
 textarea::placeholder {
   color: color-mix(in srgb, var(--muted) 65%, transparent);
+}
+
+/* The platform select draws its own rounded, double-chevron control at its own
+   height; this gives it the same frame as a text field, with the chevron in the
+   theme's muted colour. Set after the shared rule so the shorthand there does
+   not clear the arrow. */
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 30px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position:
+    calc(100% - 16px) 52%,
+    calc(100% - 11px) 52%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+
+select:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+option {
+  background: var(--bg);
+  color: var(--text);
 }
 
 input[type="checkbox"],
