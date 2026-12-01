@@ -70,15 +70,43 @@ Settings → *Check login* shows which account a directory is signed in to.
 
 Runs are unattended and cannot ask for permission. Configure each target's permission mode and allowed tools (e.g. `Bash(gh *)`, `Bash(git push *)`) to match what its runs need.
 
+## Releases
+
+The Releases page shows, for each repo in a sector:
+
+- its latest release, and how many commits on the default branch are not released yet
+- a pending release-please PR, if one is open
+- the latest GitHub deployment per environment, with state, ref and links
+- recent runs of workflows whose name mentions deploy or release
+
+Org sectors list the 20 most recently pushed repos that release or deploy at all.
+
 ## Inbox
 
 Inputs feed one inbox, with unread state, desktop notifications, optional Telegram forwarding and a *Claude* action per item.
 
 - **Slack**: a user token (`xoxp-…`) from a workspace app. Your @mentions anywhere come from `search.messages`; watched channels come from `conversations.history`.
 - **Discord**: a bot with the Message Content intent on the Gateway. It picks up messages in watched channels, mentions of your user id, and DMs to the bot, live.
-- **JSON feed**: any endpoint returning a list. Set headers (e.g. `Authorization`), the path to the array, and dotted paths for id, title, body, author, created-at and link, or use a link template like `https://…/{id}`. The *Fleetyards feedback* preset is one such feed.
+- **JSON feed**: any JSON or GraphQL endpoint returning a list (GET, or POST with a JSON body). Set headers (e.g. `Authorization`), the path to the array, and dotted paths for id, title, body, author, created-at and link, or use a link template like `https://…/{id}`. Any field can also be a template (`{count}× in {namespace}`). A **revision** field brings an item back as unread when its value changes, even after you marked it done. That suits error incidents that recur. The *AppSignal errors* and *Fleetyards feedback* presets are such feeds.
 
 The first fetch of a polled input is stored as already read, so adding an input doesn't flood you with history.
+
+## Todos
+
+A local list for things too small for an issue, stored only on your machine.
+
+- **Adding:** use the Todos page, the todo panel on each sector's overview, *Todo* on an Inbox item, or `/todo <text>` on Telegram (`/todos` lists them, `/done <id>` ticks one off).
+- **Escalating:** *Issue* creates a GitHub issue from the todo (its text as title, notes as body), then ticks it off with the link. *Claude* hands it to a run.
+
+## Themes
+
+Pick one in Settings → Theme; it applies at once and is remembered:
+
+- **Holo HUD** (default): cyan glow, grid and scanlines
+- **Classic dark**: a flat, quiet dashboard
+- **Solarized light**: Solarized's warm paper tones, with darker body text for contrast
+
+A theme is a set of CSS custom properties on `html[data-theme]` in `src/style.css`; components only read those tokens.
 
 ## Development
 
