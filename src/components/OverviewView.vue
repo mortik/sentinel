@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { cached } from "../pageCache";
 import { enterToSend } from "../enterToSend";
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import type { UnlistenFn } from "@tauri-apps/api/event";
@@ -9,7 +10,7 @@ import TodoPanel from "./TodoPanel.vue";
 const props = defineProps<{ target: Target; config: Config }>();
 const emit = defineEmits<{ "run-started": [run: Run] }>();
 
-const overview = ref<Overview | null>(null);
+const overview = cached<Overview | null>(() => `overview:${props.target.id}`, null);
 const loading = ref(false);
 const error = ref<string | null>(null);
 const asking = ref<{ item: Item | null; repo: string; prompt: string } | null>(null);

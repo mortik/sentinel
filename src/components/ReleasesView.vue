@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { cached } from "../pageCache";
 import { onMounted, ref, watch } from "vue";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, timeAgo, type Config, type RepoReleases } from "../api";
@@ -6,10 +7,10 @@ import { api, timeAgo, type Config, type RepoReleases } from "../api";
 const props = defineProps<{ config: Config }>();
 
 const sector = ref<string | null>(props.config.targets[0]?.id ?? null);
-const repos = ref<RepoReleases[]>([]);
+const repos = cached<RepoReleases[]>(() => sector.value && `releases:${sector.value}`, []);
 const loading = ref(false);
 const error = ref<string | null>(null);
-const fetchedAt = ref<string | null>(null);
+const fetchedAt = cached<string | null>(() => sector.value && `releases-at:${sector.value}`, null);
 
 async function load() {
   if (!sector.value) return;

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { cached } from "../pageCache";
 import { computed, onMounted, ref, watch } from "vue";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, timeAgo, type Config, type Item, type Run } from "../api";
@@ -10,10 +11,10 @@ const CHECK_PROMPT =
   "Check this dependency update: read the changelog for breaking changes, check how we use the package, and say whether it is safe to merge.";
 
 const sector = ref<string | null>(props.config.targets[0]?.id ?? null);
-const items = ref<Item[]>([]);
+const items = cached<Item[]>(() => sector.value && `dependabot:${sector.value}`, []);
 const loading = ref(false);
 const error = ref<string | null>(null);
-const fetchedAt = ref<string | null>(null);
+const fetchedAt = cached<string | null>(() => sector.value && `dependabot-at:${sector.value}`, null);
 const busy = ref<string | null>(null);
 const notice = ref<string | null>(null);
 
