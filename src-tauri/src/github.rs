@@ -130,6 +130,65 @@ const ITEM_FIELDS: &str = r#"
   }
 "#;
 
+/// Enough history to tell whether you answered since you were last mentioned.
+/// Aliased because `comments` and `body` already appear with other arguments.
+const MENTION_FIELDS: &str = r#"
+  ... on Issue {
+    mentionBody: body
+    mentionComments: comments(last: 30) { nodes { body createdAt author { login __typename } } }
+  }
+  ... on PullRequest {
+    mentionBody: body
+    mentionComments: comments(last: 30) { nodes { body createdAt author { login __typename } } }
+    mentionReviews: reviews(last: 30) { nodes { body createdAt author { login __typename } } }
+  }
+"#;
+
+fn mentions_login(text: &str, login: &str) -> bool {
+    let text = text.to_lowercase();
+    let needle = format!("@{}", login.to_lowercase());
+    text.match_indices(&needle).any(|(i, _)| {
+        text[i + needle.len()..]
+            .chars()
+            .next()
+            .is_none_or(|c| !(c.is_alphanumeric() || c == '-'))
+    })
+}
+
+/// An item that mentions you still needs you unless you commented or reviewed
+/// after the latest mention. A mention outside the fetched history (an inline
+/// review comment, or older than the last 30) counts as answered once you
+/// took part at all.
+fn mention_still_open(node: &Value, login: &str) -> bool {
+    // A bot (e.g. a review app addressing the PR author) doesn't need you.
+    let author = |v: &Value| match s(v, "/author/__typename").as_str() {
+        "Bot" => String::new(),
+        _ => s(v, "/author/login"),
+    };
+    let mut events = vec![(
+        s(node, "/createdAt"),
+        author(node),
+        s(node, "/mentionBody"),
+    )];
+    for list in ["/mentionComments/nodes", "/mentionReviews/nodes"] {
+        for c in node.pointer(list).and_then(Value::as_array).into_iter().flatten() {
+            events.push((s(c, "/createdAt"), author(c), s(c, "/body")));
+        }
+    }
+    let mine = |a: &str| a.eq_ignore_ascii_case(login);
+    let last_mention = events
+        .iter()
+        .filter(|(_, a, body)| !a.is_empty() && !mine(a) && mentions_login(body, login))
+        .map(|(at, ..)| at)
+        .max();
+    let last_mine = events.iter().filter(|(_, a, _)| mine(a)).map(|(at, ..)| at).max();
+    match (last_mention, last_mine) {
+        (Some(m), Some(a)) => m > a,
+        (None, Some(_)) => false,
+        _ => true,
+    }
+}
+
 /// Needs the `read:project` scope, so only views that filter by project ask for it.
 const PROJECT_FIELDS: &str = r#"
   ... on Issue {
@@ -302,13 +361,15 @@ impl Gh {
     async fn main_sections(&self, qualifier: &str) -> Result<Overview> {
         let query = format!(
             r#"query($reviews: String!, $mine: String!, $assigned: String!, $mentioned: String!, $unassigned: String!) {{
+              viewer {{ login }}
               reviews: search(type: ISSUE, query: $reviews, first: 50) {{ nodes {{ {f} }} }}
               mine: search(type: ISSUE, query: $mine, first: 50) {{ nodes {{ {f} }} }}
               assigned: search(type: ISSUE, query: $assigned, first: 50) {{ nodes {{ {f} }} }}
-              mentioned: search(type: ISSUE, query: $mentioned, first: 30) {{ nodes {{ {f} }} }}
+              mentioned: search(type: ISSUE, query: $mentioned, first: 30) {{ nodes {{ {f} {m} }} }}
               unassigned: search(type: ISSUE, query: $unassigned, first: 30) {{ nodes {{ {f} }} }}
             }}"#,
-            f = ITEM_FIELDS
+            f = ITEM_FIELDS,
+            m = MENTION_FIELDS
         );
         let q = |rest: &str| format!("{rest} {qualifier} archived:false sort:updated-desc");
         let data = self
@@ -323,11 +384,22 @@ impl Gh {
                 }),
             )
             .await?;
+        let login = s(&data, "/viewer/login");
+        let reviews = parse_search(&data["reviews"]);
+        let mentioned = data
+            .pointer("/mentioned/nodes")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter(|n| mention_still_open(n, &login))
+            .filter_map(parse_item)
+            .filter(|i| !reviews.iter().any(|r| r.url == i.url))
+            .collect();
         Ok(Overview {
-            reviews: parse_search(&data["reviews"]),
+            reviews,
             my_prs: parse_search(&data["mine"]),
             assigned: parse_search(&data["assigned"]),
-            mentioned: parse_search(&data["mentioned"]),
+            mentioned,
             unassigned: parse_search(&data["unassigned"]),
             views: Vec::new(),
             next_release: Vec::new(),
@@ -1010,4 +1082,27 @@ mod tests {
         let comments: usize = items.iter().map(|i| i.comments.len()).sum();
         println!("updated_since: items={} comments={comments}", items.len());
     }
+
+    #[test]
+    fn mention_matches_whole_login_only() {
+        assert!(mentions_login("thanks @Mortik!", "mortik"));
+        assert!(!mentions_login("ping @mortik-bot", "mortik"));
+        assert!(!mentions_login("mortik@example.com", "mortik"));
+    }
+
+    #[test]
+    fn mention_is_open_until_you_answer_after_it() {
+        let node = |mine_at: &str| {
+            serde_json::json!({
+                "createdAt": "2026-12-01T09:00:00Z", "author": { "login": "anne" }, "mentionBody": "",
+                "mentionComments": { "nodes": [
+                    { "createdAt": "2026-12-01T10:00:00Z", "author": { "login": "anne" }, "body": "@mortik can you look?" },
+                    { "createdAt": mine_at, "author": { "login": "mortik" }, "body": "on it" }
+                ] }
+            })
+        };
+        assert!(mention_still_open(&node("2026-12-01T09:30:00Z"), "mortik"));
+        assert!(!mention_still_open(&node("2026-12-01T11:00:00Z"), "mortik"));
+    }
 }
+

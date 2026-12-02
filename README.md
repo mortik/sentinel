@@ -9,7 +9,7 @@ For each target (an org such as `fleetyards`, or a repo such as `fleetyards/flee
 - **Review requested** — open PRs waiting on your review
 - **Assigned to you** — open issues assigned to you
 - **Your pull requests** — with CI and review state
-- **Mentions** — open items mentioning you that are not yours
+- **Mentions** — open items mentioning you that are not yours, until you comment or review after the latest mention (bots and items already in review requests are left out)
 - **Unassigned issues** — open issues nobody has picked up
 
 Instead of the generic unassigned list, a target can define **open issue views**. Each view filters by:

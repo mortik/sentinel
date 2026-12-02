@@ -38,7 +38,7 @@ const sections = computed(() => {
     { key: "reviews", title: "Review requested", hint: "PRs waiting on your review", items: o.reviews },
     { key: "assigned", title: "Assigned to you", hint: "Open issues on your plate", items: o.assigned },
     { key: "myPrs", title: "Your pull requests", hint: "Open PRs you authored", items: o.myPrs },
-    { key: "mentioned", title: "Mentions", hint: "Open items that mention you", items: o.mentioned },
+    { key: "mentioned", title: "Mentions", hint: "Mentions you have not answered yet", items: o.mentioned },
   ].concat(
     o.views.length
       ? o.views.map((v) => ({ key: v.id, title: v.title, hint: v.query, items: v.items, error: v.error }))
