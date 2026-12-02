@@ -4,6 +4,7 @@ import type { UnlistenFn } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   ORCA_TERMINAL,
+  WARP_TERMINAL,
   api,
   inputPresets,
   newTarget,
@@ -35,14 +36,24 @@ const newRepo = reactive<Record<string, { repo: string; path: string }>>({});
 
 const theme = ref(props.config.theme || "holo");
 
-const terminalMode = ref<"system" | "orca" | "custom">(
-  !draft.terminal.trim() ? "system" : draft.terminal === ORCA_TERMINAL ? "orca" : "custom",
+type TerminalMode = "system" | "orca" | "warp" | "custom";
+
+const terminalMode = ref<TerminalMode>(
+  !draft.terminal.trim()
+    ? "system"
+    : draft.terminal === ORCA_TERMINAL
+      ? "orca"
+      : draft.terminal === WARP_TERMINAL
+        ? "warp"
+        : "custom",
 );
 
-function pickTerminal(mode: "system" | "orca" | "custom") {
+function pickTerminal(mode: TerminalMode) {
   terminalMode.value = mode;
   if (mode === "system") draft.terminal = "";
   if (mode === "orca") draft.terminal = ORCA_TERMINAL;
+  if (mode === "warp") draft.terminal = WARP_TERMINAL;
+  if (mode === "custom" && [ORCA_TERMINAL, WARP_TERMINAL].includes(draft.terminal)) draft.terminal = "";
 }
 
 async function pickTheme(id: string) {
@@ -318,9 +329,10 @@ async function save() {
       <div class="cols">
         <label>
           Open in terminal with
-          <select :value="terminalMode" @change="pickTerminal(($event.target as HTMLSelectElement).value as any)">
+          <select :value="terminalMode" @change="pickTerminal(($event.target as HTMLSelectElement).value as TerminalMode)">
             <option value="system">System terminal</option>
             <option value="orca">Orca</option>
+            <option value="warp">Warp</option>
             <option value="custom">Custom command</option>
           </select>
         </label>
@@ -331,7 +343,8 @@ async function save() {
       </div>
       <p class="muted small">
         "Open in terminal" continues a run's Claude session interactively in its worktree, where Claude can ask for permissions as
-        usual. A custom command gets <code>{dir}</code>, <code>{command}</code> and <code>{title}</code>, already quoted for the shell.
+        usual. Warp opens through a launch configuration Sentinel rewrites each time (<code>sentinel.yaml</code>). A custom command gets
+        <code>{dir}</code>, <code>{command}</code> and <code>{title}</code>, already quoted for the shell.
       </p>
     </section>
 

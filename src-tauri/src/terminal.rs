@@ -55,6 +55,8 @@ pub async fn open(template: &str, dir: &Path, command: &str, title: &str) -> Res
     let dir_str = dir.to_string_lossy();
     let mut cmd = if template.trim().is_empty() {
         system_terminal(&dir_str, command)
+    } else if template.trim() == WARP {
+        warp(&dir_str, command, title)?
     } else {
         let line = template
             .replace("{dir}", &quote(&dir_str))
@@ -72,6 +74,54 @@ pub async fn open(template: &str, dir: &Path, command: &str, title: &str) -> Res
         bail!("the terminal command failed ({}): {}", out.status, err.trim());
     }
     Ok(())
+}
+
+/// The terminal setting that means Warp rather than a command template.
+pub const WARP: &str = "warp";
+
+const WARP_CONFIG: &str = "sentinel.yaml";
+
+/// Warp has no CLI that runs a command in a new tab, but a launch
+/// configuration can, so each open rewrites one and launches it.
+fn warp(dir: &str, command: &str, title: &str) -> Result<Command> {
+    let configs = warp_config_dir().context("no home directory for Warp's launch configurations")?;
+    std::fs::create_dir_all(&configs)?;
+    let yaml = warp_yaml(dir, command, title);
+    std::fs::write(configs.join(WARP_CONFIG), yaml)?;
+    let url = format!("warp://launch/{WARP_CONFIG}");
+    #[cfg(target_os = "macos")]
+    let mut cmd = Command::new("open");
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut cmd = Command::new("xdg-open");
+    #[cfg(windows)]
+    let mut cmd = {
+        let mut c = Command::new("cmd");
+        c.args(["/C", "start", "\"\""]);
+        c
+    };
+    cmd.arg(url);
+    Ok(cmd)
+}
+
+fn warp_yaml(dir: &str, command: &str, title: &str) -> String {
+    // JSON strings are valid YAML double-quoted scalars, so this quotes safely.
+    let q = |s: &str| serde_json::to_string(s).unwrap_or_default();
+    format!(
+        "---\nname: Sentinel\nwindows:\n  - tabs:\n      - title: {}\n        layout:\n          cwd: {}\n          commands:\n            - exec: {}\n",
+        q(title),
+        q(dir),
+        q(command)
+    )
+}
+
+fn warp_config_dir() -> Option<std::path::PathBuf> {
+    #[cfg(target_os = "macos")]
+    return std::env::home_dir().map(|h| h.join(".warp/launch_configurations"));
+    #[cfg(all(unix, not(target_os = "macos")))]
+    return std::env::home_dir().map(|h| h.join(".local/share/warp-terminal/launch_configurations"));
+    #[cfg(windows)]
+    return std::env::var_os("APPDATA")
+        .map(|d| std::path::PathBuf::from(d).join("warp/Warp/data/launch_configurations"));
 }
 
 #[cfg(not(windows))]
@@ -142,5 +192,13 @@ mod tests {
             "CLAUDE_CONFIG_DIR='/tmp/claude-work' 'claude' --resume 'abc' --model 'opus'"
         );
         assert_eq!(title(&run), "app#7");
+    }
+
+    #[test]
+    fn warp_launch_configuration_quotes_values() {
+        assert_eq!(
+            warp_yaml("/w/it's", "claude 'fix \"x\"'", "app#7"),
+            "---\nname: Sentinel\nwindows:\n  - tabs:\n      - title: \"app#7\"\n        layout:\n          cwd: \"/w/it's\"\n          commands:\n            - exec: \"claude 'fix \\\"x\\\"'\"\n"
+        );
     }
 }

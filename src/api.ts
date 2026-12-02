@@ -344,6 +344,7 @@ export const api = {
   loginCommand: (configDir: string) => invoke<string>("login_command", { configDir }),
 };
 
+export const WARP_TERMINAL = "warp";
 export const ORCA_TERMINAL = "orca terminal create --worktree path:{dir} --title {title} --command {command} --focus";
 
 export function on<T>(event: string, handler: (payload: T) => void): Promise<UnlistenFn> {
