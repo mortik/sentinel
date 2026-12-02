@@ -88,6 +88,7 @@ Inputs feed one inbox, with unread state, desktop notifications, optional Telegr
 - **Slack**: a user token (`xoxp-…`) from a workspace app. Your @mentions anywhere come from `search.messages`; watched channels come from `conversations.history`.
 - **Discord**: a bot with the Message Content intent on the Gateway. It picks up messages in watched channels, mentions of your user id, and DMs to the bot, live.
 - **JSON feed**: any JSON or GraphQL endpoint returning a list (GET, or POST with a JSON body). Set headers (e.g. `Authorization`), the path to the array, and dotted paths for id, title, body, author, created-at and link, or use a link template like `https://…/{id}`. Any field can also be a template (`{count}× in {namespace}`). A **revision** field brings an item back as unread when its value changes, even after you marked it done. That suits error incidents that recur. The *AppSignal errors* and *Fleetyards feedback* presets are such feeds.
+- **AppSignal errors**: paste your personal API token (AppSignal → Personal settings), click *Load apps* and pick the app. The request and field mapping are filled in and stay out of sight unless you open them.
 
 The first fetch of a polled input is stored as already read, so adding an input doesn't flood you with history.
 

@@ -238,6 +238,14 @@ export interface ErrorIncident {
   url: string | null;
 }
 
+export interface AppsignalApp {
+  id: string;
+  name: string;
+  environment: string;
+  orgSlug: string;
+  orgName: string;
+}
+
 export interface ReleaseErrors {
   revision: string;
   shortRevision: string;
@@ -313,6 +321,7 @@ export const api = {
   promoteTodo: (id: string, repo: string) => invoke<Todo>("promote_todo", { id, repo }),
   inputStatus: () => invoke<Record<string, InputStatus>>("input_status"),
   testInput: (input: Input) => invoke<TestResult>("test_input", { input }),
+  appsignalApps: (token: string) => invoke<AppsignalApp[]>("appsignal_apps", { token }),
   getRunEvents: (id: string) => invoke<RunEvent[]>("get_run_events", { id }),
   startRun: (targetId: string, repo: string, number: number | null, prompt: string) =>
     invoke<Run>("start_run", { targetId, repo, number, prompt }),

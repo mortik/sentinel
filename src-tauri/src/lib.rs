@@ -108,6 +108,13 @@ fn input_status(
 }
 
 #[tauri::command]
+async fn appsignal_apps(token: String) -> CmdResult<Vec<appsignal::AppChoice>> {
+    appsignal::list_apps(&token)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
 async fn test_input(
     state: State<'_, Shared>,
     input: config::Input,
@@ -370,6 +377,7 @@ pub fn run() {
             set_inbox_state,
             input_status,
             test_input,
+            appsignal_apps,
             list_runs,
             get_run_events,
             start_run,

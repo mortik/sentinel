@@ -49,6 +49,62 @@ const INCIDENTS_QUERY: &str = r#"query($appId: String!, $marker: String!) {
   }
 }"#;
 
+const APPS_QUERY: &str = r#"query {
+  viewer { organizations { slug name apps { id name environment } } }
+}"#;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppChoice {
+    pub id: String,
+    pub name: String,
+    pub environment: String,
+    pub org_slug: String,
+    pub org_name: String,
+}
+
+/// Every app the personal API token can see, so setup is a pick from a list.
+pub async fn list_apps(token: &str) -> Result<Vec<AppChoice>> {
+    let token = token.trim();
+    if token.is_empty() {
+        bail!("paste your AppSignal personal API token first");
+    }
+    let feed = FeedConfig {
+        url: "https://appsignal.com/graphql?token={token}".into(),
+        token: token.into(),
+        ..Default::default()
+    };
+    let data = query(&feed, APPS_QUERY, json!({})).await?;
+    let mut apps: Vec<AppChoice> = data
+        .pointer("/viewer/organizations")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .flat_map(|org| {
+            let org_slug = str_at(org, "/slug").unwrap_or_default();
+            let org_name = str_at(org, "/name").unwrap_or_else(|| org_slug.clone());
+            org["apps"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(move |app| {
+                    Some(AppChoice {
+                        id: str_at(&app, "/id")?,
+                        name: str_at(&app, "/name").unwrap_or_default(),
+                        environment: str_at(&app, "/environment").unwrap_or_default(),
+                        org_slug: org_slug.clone(),
+                        org_name: org_name.clone(),
+                    })
+                })
+        })
+        .collect();
+    apps.sort_by(|a, b| {
+        (&a.org_name, &a.name, &a.environment).cmp(&(&b.org_name, &b.name, &b.environment))
+    });
+    Ok(apps)
+}
+
 fn str_at(v: &Value, ptr: &str) -> Option<String> {
     v.pointer(ptr).and_then(Value::as_str).map(String::from)
 }

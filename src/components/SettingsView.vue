@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref } from "vue";
 import type { UnlistenFn } from "@tauri-apps/api/event";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   api,
   inputPresets,
@@ -9,6 +10,7 @@ import {
   on,
   sourceTag,
   timeAgo,
+  type AppsignalApp,
   type ClaudeAccount,
   type Config,
   type Input,
@@ -51,9 +53,50 @@ onUnmounted(() => unlistenStatus?.());
 
 const newParam = reactive<Record<string, string>>({});
 
-const appsignalInputs = computed(() =>
-  draft.inputs.filter((i) => i.source.kind === "feed" && i.source.url.includes("appsignal.com")),
-);
+function isAppsignal(input: Input) {
+  return input.source.kind === "feed" && input.source.url.includes("appsignal.com");
+}
+
+const appsignalInputs = computed(() => draft.inputs.filter(isAppsignal));
+
+const appsignalApps = reactive<Record<string, AppsignalApp[] | string>>({});
+const showAdvanced = reactive<Record<string, boolean>>({});
+
+async function loadAppsignalApps(input: Input) {
+  if (input.source.kind !== "feed") return;
+  appsignalApps[input.id] = "Loading…";
+  try {
+    appsignalApps[input.id] = await api.appsignalApps(input.source.token);
+  } catch (e) {
+    appsignalApps[input.id] = String(e);
+  }
+}
+
+function appsignalChoices(input: Input): AppsignalApp[] {
+  const apps = appsignalApps[input.id];
+  return Array.isArray(apps) ? apps : [];
+}
+
+function feedParam(input: Input, name: string): string {
+  return input.source.kind === "feed" ? (input.source.params.find((p) => p.name === name)?.value ?? "") : "";
+}
+
+function setFeedParam(input: Input, name: string, value: string) {
+  if (input.source.kind !== "feed") return;
+  const param = input.source.params.find((p) => p.name === name);
+  if (param) param.value = value;
+  else input.source.params.push({ name, value });
+}
+
+function pickAppsignalApp(input: Input, id: string) {
+  const app = appsignalChoices(input).find((a) => a.id === id);
+  if (!app) return;
+  setFeedParam(input, "appId", app.id);
+  setFeedParam(input, "orgSlug", app.orgSlug);
+  if (!input.label.trim() || input.label === "AppSignal" || input.label.startsWith("AppSignal · ")) {
+    input.label = `AppSignal · ${app.name} (${app.environment})`;
+  }
+}
 
 function addParam(input: Input) {
   const name = newParam[input.id]?.trim().replace(/[{}\s]/g, "");
@@ -359,70 +402,116 @@ async function save() {
       </template>
 
       <template v-else>
-        <p class="muted small">
-          Polls any JSON or GraphQL endpoint that lists items. Map fields by dotted path (<code>user.name</code>,
-          <code>data.0.id</code>) or by template (<code>{count}× in {namespace}</code>). When the revision field changes, an item
-          comes back as unread, even after you marked it done. That suits error incidents that recur.
-        </p>
-        <div class="cols">
-          <label>
-            Token
-            <input v-model="input.source.token" type="password" placeholder="Used wherever {token} appears below" />
-          </label>
-          <label v-for="(p, pi) in input.source.params" :key="pi" class="param">
-            <span class="row">
-              {{ paramLabel(p.name) }}
-              <span class="spacer" />
-              <code class="muted">{{ "{" + p.name + "}" }}</code>
-              <button class="link-btn" title="Remove parameter" @click.prevent="input.source.params.splice(pi, 1)">✕</button>
-            </span>
-            <input v-model="p.value" :placeholder="paramPlaceholder(p.name)" />
-          </label>
-        </div>
-        <div class="row">
-          <input v-model="newParam[input.id]" class="param-name" placeholder="parameter name, e.g. projectId" @keydown.enter.prevent="addParam(input)" />
-          <button :disabled="!newParam[input.id]?.trim()" @click="addParam(input)">Add parameter</button>
-        </div>
-        <div class="cols">
-          <label class="wide">
-            URL
-            <input v-model="input.source.url" placeholder="https://example.com/api/items?state=open" />
-          </label>
-          <label>
-            Method
-            <select v-model="input.source.method">
-              <option value="GET">GET</option>
-              <option value="POST">POST (JSON body)</option>
-            </select>
-          </label>
-          <label>
-            Every (seconds)
-            <input v-model.number="input.source.intervalSecs" type="number" min="30" />
-          </label>
-        </div>
-        <label v-if="input.source.method === 'POST'">
-          Request body (JSON)
-          <textarea v-model="input.source.body" rows="6" spellcheck="false" />
-        </label>
-        <div class="field">
-          <span class="field-label">Headers</span>
-          <div v-for="(h, hi) in input.source.headers" :key="hi" class="row">
-            <input v-model="h.name" class="header-name" placeholder="Authorization" />
-            <input v-model="h.value" class="grow" type="password" placeholder="Bearer …" />
-            <button class="danger" @click="input.source.headers.splice(hi, 1)">Remove</button>
+        <template v-if="isAppsignal(input)">
+          <p class="muted small">
+            Paste your personal API token from
+            <a href="https://appsignal.com/users/edit" @click.prevent="openUrl('https://appsignal.com/users/edit')">AppSignal → Personal settings</a>,
+            load your apps and pick one. Open errors land in the Inbox, and a sector can show them on its dashboard.
+          </p>
+          <div class="cols">
+            <label>
+              Personal API token
+              <input v-model="input.source.token" type="password" @change="loadAppsignalApps(input)" />
+            </label>
+            <label>
+              App
+              <span class="row">
+                <select
+                  class="grow"
+                  :value="feedParam(input, 'appId')"
+                  :disabled="!appsignalChoices(input).length"
+                  @change="pickAppsignalApp(input, ($event.target as HTMLSelectElement).value)"
+                >
+                  <option v-if="!appsignalChoices(input).length" :value="feedParam(input, 'appId')">
+                    {{ feedParam(input, "appId") ? `App ${feedParam(input, "appId")}` : "Load your apps first" }}
+                  </option>
+                  <option v-else value="" disabled>Pick an app</option>
+                  <option v-for="a in appsignalChoices(input)" :key="a.id" :value="a.id">
+                    {{ a.orgName }} / {{ a.name }} ({{ a.environment }})
+                  </option>
+                </select>
+                <button :disabled="!input.source.token.trim()" @click.prevent="loadAppsignalApps(input)">Load apps</button>
+              </span>
+            </label>
           </div>
-          <div><button @click="input.source.headers.push({ name: '', value: '' })">Add header</button></div>
-        </div>
-        <div class="cols mapping">
-          <label>Items path<input v-model="input.source.itemsPath" placeholder="(response root)" /></label>
-          <label>Id<input v-model="input.source.idField" /></label>
-          <label>Title<input v-model="input.source.titleField" /></label>
-          <label>Body<input v-model="input.source.bodyField" /></label>
-          <label>Author<input v-model="input.source.authorField" /></label>
-          <label>Created at<input v-model="input.source.createdField" /></label>
-          <label>Link field<input v-model="input.source.urlField" /></label>
-          <label>Link template<input v-model="input.source.urlTemplate" placeholder="https://…/{id}" /></label>
-          <label>Revision<input v-model="input.source.revisionField" placeholder="e.g. count" /></label>
+          <p v-if="typeof appsignalApps[input.id] === 'string'" class="small" :class="appsignalApps[input.id] === 'Loading…' ? 'muted' : 'error'">
+            {{ appsignalApps[input.id] }}
+          </p>
+          <p v-else-if="appsignalApps[input.id] && !appsignalChoices(input).length" class="small error">
+            That token sees no apps.
+          </p>
+          <div>
+            <button class="link-btn" @click.prevent="showAdvanced[input.id] = !showAdvanced[input.id]">
+              {{ showAdvanced[input.id] ? "Hide" : "Show" }} request and field mapping
+            </button>
+          </div>
+        </template>
+        <div v-show="!isAppsignal(input) || showAdvanced[input.id]" class="feed-fields">
+          <p class="muted small">
+            Polls any JSON or GraphQL endpoint that lists items. Map fields by dotted path (<code>user.name</code>,
+            <code>data.0.id</code>) or by template (<code>{count}× in {namespace}</code>). When the revision field changes, an item
+            comes back as unread, even after you marked it done. That suits error incidents that recur.
+          </p>
+          <div class="cols">
+            <label>
+              Token
+              <input v-model="input.source.token" type="password" placeholder="Used wherever {token} appears below" />
+            </label>
+            <label v-for="(p, pi) in input.source.params" :key="pi" class="param">
+              <span class="row">
+                {{ paramLabel(p.name) }}
+                <span class="spacer" />
+                <code class="muted">{{ "{" + p.name + "}" }}</code>
+                <button class="link-btn" title="Remove parameter" @click.prevent="input.source.params.splice(pi, 1)">✕</button>
+              </span>
+              <input v-model="p.value" :placeholder="paramPlaceholder(p.name)" />
+            </label>
+          </div>
+          <div class="row">
+            <input v-model="newParam[input.id]" class="param-name" placeholder="parameter name, e.g. projectId" @keydown.enter.prevent="addParam(input)" />
+            <button :disabled="!newParam[input.id]?.trim()" @click="addParam(input)">Add parameter</button>
+          </div>
+          <div class="cols">
+            <label class="wide">
+              URL
+              <input v-model="input.source.url" placeholder="https://example.com/api/items?state=open" />
+            </label>
+            <label>
+              Method
+              <select v-model="input.source.method">
+                <option value="GET">GET</option>
+                <option value="POST">POST (JSON body)</option>
+              </select>
+            </label>
+            <label>
+              Every (seconds)
+              <input v-model.number="input.source.intervalSecs" type="number" min="30" />
+            </label>
+          </div>
+          <label v-if="input.source.method === 'POST'">
+            Request body (JSON)
+            <textarea v-model="input.source.body" rows="6" spellcheck="false" />
+          </label>
+          <div class="field">
+            <span class="field-label">Headers</span>
+            <div v-for="(h, hi) in input.source.headers" :key="hi" class="row">
+              <input v-model="h.name" class="header-name" placeholder="Authorization" />
+              <input v-model="h.value" class="grow" type="password" placeholder="Bearer …" />
+              <button class="danger" @click="input.source.headers.splice(hi, 1)">Remove</button>
+            </div>
+            <div><button @click="input.source.headers.push({ name: '', value: '' })">Add header</button></div>
+          </div>
+          <div class="cols mapping">
+            <label>Items path<input v-model="input.source.itemsPath" placeholder="(response root)" /></label>
+            <label>Id<input v-model="input.source.idField" /></label>
+            <label>Title<input v-model="input.source.titleField" /></label>
+            <label>Body<input v-model="input.source.bodyField" /></label>
+            <label>Author<input v-model="input.source.authorField" /></label>
+            <label>Created at<input v-model="input.source.createdField" /></label>
+            <label>Link field<input v-model="input.source.urlField" /></label>
+            <label>Link template<input v-model="input.source.urlTemplate" placeholder="https://…/{id}" /></label>
+            <label>Revision<input v-model="input.source.revisionField" placeholder="e.g. count" /></label>
+          </div>
         </div>
       </template>
 
@@ -986,6 +1075,10 @@ label.check {
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+.feed-fields {
+  display: contents;
 }
 
 .field-label {
