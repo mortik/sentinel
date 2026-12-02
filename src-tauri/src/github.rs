@@ -358,6 +358,21 @@ impl Gh {
         Ok(o)
     }
 
+/// Review requests, unanswered mentions and assigned issues: what is worth a
+    /// notification when it is new.
+    pub async fn needs_you(&self, target: &crate::config::Target) -> Result<Vec<(&'static str, Item)>> {
+        let o = self.main_sections(&target.search_qualifier()).await?;
+        Ok([
+            ("Review requested", o.reviews),
+            ("Mentioned", o.mentioned),
+            ("Assigned", o.assigned),
+        ]
+        .into_iter()
+        .flat_map(|(why, items)| items.into_iter().map(move |i| (why, i)))
+        .filter(|(_, i)| target.covers(&i.repo))
+        .collect())
+    }
+
     async fn main_sections(&self, qualifier: &str) -> Result<Overview> {
         let query = format!(
             r#"query($reviews: String!, $mine: String!, $assigned: String!, $mentioned: String!, $unassigned: String!) {{

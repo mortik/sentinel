@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use crate::db::Source;
 use crate::runner::{self, MARKER, RunRequest};
 use crate::state::Shared;
@@ -55,6 +56,31 @@ fn parse_ts(s: &str) -> Option<DateTime<Utc>> {
         .map(|d| d.with_timezone(&Utc))
 }
 
+/// Notifies about review requests, mentions and assignments that were not
+/// there on the previous poll. The first poll only records what is there, and
+/// something that leaves and comes back (a review requested again) notifies
+/// again.
+async fn notify_needs_you(state: &Shared, gh: &crate::github::Gh, target: &crate::config::Target) -> Result<()> {
+    let key = format!("needs-you:{}", target.id);
+    let seen: Option<HashSet<String>> = state
+        .db
+        .kv_get(&key)?
+        .and_then(|v| serde_json::from_str(&v).ok());
+    let current = gh.needs_you(target).await?;
+    let now: HashSet<String> = current.iter().map(|(why, i)| format!("{why}|{}", i.url)).collect();
+    if let Some(seen) = seen {
+        for (why, item) in current.iter().filter(|(why, i)| !seen.contains(&format!("{why}|{}", i.url))) {
+            let title = format!("{why}: {}#{}", item.repo, item.number);
+            let body = format!("{} (by {})", item.title, item.author);
+            state.notify(&title, &body);
+            telegram::broadcast(state, &format!("{title}\n{body}\n{}", item.url)).await;
+            state.emit("new-item", item.clone());
+        }
+    }
+    state.db.kv_set(&key, &serde_json::to_string(&now)?)?;
+    Ok(())
+}
+
 async fn poll_once(state: &Shared) -> Result<()> {
     let cfg = state.config();
     if cfg.targets.is_empty() {
@@ -67,6 +93,9 @@ async fn poll_once(state: &Shared) -> Result<()> {
     for target in &cfg.targets {
         if target.scope.is_empty() || !(target.watch_comments || target.notify_new_items) {
             continue;
+        }
+        if target.notify_new_items {
+            notify_needs_you(state, &gh, target).await?;
         }
         let key = format!("since:{}", target.id);
         let Some(since) = state.db.kv_get(&key)?.as_deref().and_then(parse_ts) else {
@@ -82,22 +111,6 @@ async fn poll_once(state: &Shared) -> Result<()> {
             .await?;
 
         for item in items.into_iter().filter(|i| target.covers(&i.repo)) {
-            let created = parse_ts(&item.created_at);
-            if target.notify_new_items
-                && created.is_some_and(|c| c >= since)
-                && !item.author.eq_ignore_ascii_case(&viewer)
-                && state
-                    .db
-                    .mark_processed(&format!("item:{}#{}", item.repo, item.number))?
-            {
-                let kind = if item.kind == "pr" { "PR" } else { "issue" };
-                let title = format!("New {kind} in {}", item.repo);
-                let body = format!("#{} {} (by {})", item.number, item.title, item.author);
-                state.notify(&title, &body);
-                telegram::broadcast(state, &format!("{title}\n{body}\n{}", item.url)).await;
-                state.emit("new-item", item.clone());
-            }
-
             if !target.watch_comments {
                 continue;
             }

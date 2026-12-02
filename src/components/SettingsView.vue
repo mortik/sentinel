@@ -823,7 +823,7 @@ async function save() {
       </div>
       <div class="row toggles">
         <label class="check"><input v-model="t.watchComments" type="checkbox" /> Run on trigger comments</label>
-        <label class="check"><input v-model="t.notifyNewItems" type="checkbox" /> Notify on new issues and PRs</label>
+        <label class="check"><input v-model="t.notifyNewItems" type="checkbox" /> Notify on new review requests, mentions and assignments</label>
       </div>
 
       <h3>Run permissions</h3>
