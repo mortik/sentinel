@@ -180,7 +180,7 @@ async fn handle(state: &Shared, chat: i64, text: &str) -> String {
                 resume: Some(prev),
             };
             match runner::start(state.clone(), req).await {
-                Ok(run) => format!("Continuing as run {}.", run.id),
+                Ok(run) => format!("Continuing run {}.", run.id),
                 Err(e) => format!("Could not start: {e:#}"),
             }
         }

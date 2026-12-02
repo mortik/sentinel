@@ -35,8 +35,7 @@ function allowAndContinue() {
     .map((a) => a.rule.trim());
   if (!rules.length) return;
   act(async () => {
-    const next = await api.allowAndContinue(id, rules);
-    selected.value = next.id;
+    await api.allowAndContinue(id, rules);
   });
 }
 
@@ -91,9 +90,8 @@ function sendReply() {
   if (!run.value || !reply.value.trim()) return;
   const id = run.value.id;
   act(async () => {
-    const next = await api.replyRun(id, reply.value.trim());
+    await api.replyRun(id, reply.value.trim());
     reply.value = "";
-    selected.value = next.id;
   });
 }
 
@@ -299,6 +297,20 @@ h1 {
 .ev.tool_result pre {
   max-height: 120px;
   overflow: hidden;
+}
+
+.ev.directive {
+  border-top: 1px solid var(--border);
+  margin-top: 6px;
+  padding-top: 8px;
+}
+
+.ev.directive .kind {
+  color: var(--accent);
+}
+
+.ev.directive pre {
+  color: var(--text);
 }
 
 .ev.result {

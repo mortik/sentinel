@@ -128,7 +128,8 @@ async fn poll_once(state: &Shared) -> Result<()> {
                 let resume = state
                     .db
                     .latest_run_for(&item.repo, item.number)?
-                    .filter(|r| r.worktree.as_deref().is_some_and(|w| Path::new(w).exists()));
+                    .filter(|r| r.worktree.as_deref().is_some_and(|w| Path::new(w).exists()))
+                    .filter(|r| r.status != "running" && r.status != "queued");
                 runner::start(
                     state.clone(),
                     RunRequest {

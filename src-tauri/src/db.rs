@@ -141,6 +141,12 @@ impl Db {
         if !has_revision {
             conn.execute("ALTER TABLE inbox ADD COLUMN revision TEXT", [])?;
         }
+        let has_updated_at: bool = conn
+            .prepare("SELECT 1 FROM pragma_table_info('runs') WHERE name = 'updated_at'")?
+            .exists([])?;
+        if !has_updated_at {
+            conn.execute("ALTER TABLE runs ADD COLUMN updated_at TEXT", [])?;
+        }
         // A crash or quit leaves runs marked running; their processes are gone.
         conn.execute(
             "UPDATE runs SET status = 'interrupted' WHERE status IN ('running', 'queued')",
@@ -177,7 +183,8 @@ impl Db {
     pub fn update_run(&self, run: &Run) -> Result<()> {
         self.0.lock().unwrap().execute(
             "UPDATE runs SET status = ?2, worktree = ?3, branch = ?4, session_id = ?5, result = ?6,
-               cost_usd = ?7, finished_at = ?8, prompt = ?9, denials = ?10 WHERE id = ?1",
+               cost_usd = ?7, finished_at = ?8, prompt = ?9, denials = ?10, source = ?11,
+               updated_at = ?12 WHERE id = ?1",
             params![
                 run.id,
                 run.status,
@@ -188,7 +195,9 @@ impl Db {
                 run.cost_usd,
                 run.finished_at,
                 run.prompt,
-                serde_json::to_string(&run.denials)?
+                serde_json::to_string(&run.denials)?,
+                serde_json::to_string(&run.source)?,
+                chrono::Utc::now().to_rfc3339()
             ],
         )?;
         Ok(())
@@ -251,7 +260,7 @@ impl Db {
             .query_row(
                 &format!(
                     "SELECT {} FROM runs WHERE repo = ?1 AND number = ?2 AND session_id IS NOT NULL
-                     ORDER BY created_at DESC LIMIT 1",
+                     ORDER BY COALESCE(updated_at, created_at) DESC LIMIT 1",
                     Self::RUN_COLUMNS
                 ),
                 params![repo, number],
@@ -263,7 +272,7 @@ impl Db {
     pub fn list_runs(&self, limit: i64) -> Result<Vec<Run>> {
         let conn = self.0.lock().unwrap();
         let mut stmt = conn.prepare(&format!(
-            "SELECT {} FROM runs ORDER BY created_at DESC LIMIT ?1",
+            "SELECT {} FROM runs ORDER BY COALESCE(updated_at, created_at) DESC LIMIT ?1",
             Self::RUN_COLUMNS
         ))?;
         let rows = stmt.query_map([limit], Self::row_to_run)?;

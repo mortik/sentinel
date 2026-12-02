@@ -50,8 +50,8 @@ async function loadViewer() {
 
 function upsertRun(run: Run) {
   const i = runs.value.findIndex((r) => r.id === run.id);
-  if (i >= 0) runs.value[i] = run;
-  else runs.value.unshift(run);
+  if (i >= 0) runs.value.splice(i, 1);
+  runs.value.unshift(run);
 }
 
 function openRun(run: Run) {

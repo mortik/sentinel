@@ -22,24 +22,40 @@ pub struct RunRequest {
     pub resume: Option<Run>,
 }
 
+/// Starts a run, or continues `req.resume` in place: a follow-up resumes the
+/// same session and worktree, so it stays one run with one log.
 pub async fn start(state: Shared, req: RunRequest) -> Result<Run> {
     let target = state.require_target(&req.target_id)?;
-    let mut run = db::new_run(&target.id, &req.repo, req.number, &req.prompt, req.source);
-    if let Some(prev) = &req.resume {
-        run.worktree = prev.worktree.clone();
-        run.branch = prev.branch.clone();
-    }
-    state.db.insert_run(&run)?;
+    let (run, resume_session, follow_up) = match req.resume {
+        Some(mut prev) => {
+            if state.stoppers.lock().await.contains_key(&prev.id) {
+                bail!("run {} is still running", prev.id);
+            }
+            prev.status = "queued".into();
+            prev.result = None;
+            prev.denials.clear();
+            prev.finished_at = None;
+            prev.source = req.source;
+            state.db.update_run(&prev)?;
+            log(&state, &prev.id, "directive", &req.prompt);
+            let session = prev.session_id.clone();
+            (prev, session, Some(req.prompt))
+        }
+        None => {
+            let run = db::new_run(&target.id, &req.repo, req.number, &req.prompt, req.source);
+            state.db.insert_run(&run)?;
+            (run, None, None)
+        }
+    };
     state.emit("run-updated", run.clone());
 
     let (tx, rx) = oneshot::channel();
     state.stoppers.lock().await.insert(run.id.clone(), tx);
-    let resume_session = req.resume.and_then(|r| r.session_id);
     let st = state.clone();
     let initial = run.clone();
     tauri::async_runtime::spawn(async move {
         let mut run = initial;
-        if let Err(e) = execute(&st, &target, &mut run, resume_session, rx).await {
+        if let Err(e) = execute(&st, &target, &mut run, resume_session, follow_up, rx).await {
             log(&st, &run.id, "error", &format!("{e:#}"));
             run.status = "failed".into();
             run.result
@@ -455,6 +471,7 @@ async fn execute(
     target: &Target,
     run: &mut Run,
     resume: Option<String>,
+    follow_up: Option<String>,
     mut stop_rx: oneshot::Receiver<()>,
 ) -> Result<()> {
     let token = state.gh_token().await?;
@@ -464,15 +481,16 @@ async fn execute(
     state.db.update_run(run)?;
     state.emit("run-updated", run.clone());
 
+    let request = follow_up.unwrap_or_else(|| run.prompt.clone());
     let prompt = match (run.number, &resume) {
         (Some(n), None) => format!(
             "Context: GitHub issue/PR {repo}#{n} (https://github.com/{repo}/issues/{n}). \
-             Read it, its comments and, for a PR, its diff with the `gh` CLI before acting.\n\nRequest:\n{p}",
+             Read it, its comments and, for a PR, its diff with the `gh` CLI before acting.\n\nRequest:\n{request}",
             repo = run.repo,
-            p = run.prompt
         ),
-        _ => run.prompt.clone(),
+        _ => request,
     };
+    let earlier_cost = run.cost_usd.unwrap_or(0.0);
 
     let cfg = state.config();
     let mut cmd = Command::new(&cfg.claude_bin);
@@ -579,7 +597,10 @@ async fn execute(
                         let is_error = v.get("is_error").and_then(Value::as_bool).unwrap_or(false);
                         run.status = if is_error { "failed" } else { "done" }.into();
                         run.result = v.get("result").and_then(Value::as_str).map(String::from);
-                        run.cost_usd = v.get("total_cost_usd").and_then(Value::as_f64);
+                        run.cost_usd = v
+                            .get("total_cost_usd")
+                            .and_then(Value::as_f64)
+                            .map(|c| earlier_cost + c);
                         run.denials = parse_denials(&v);
                         for d in &run.denials {
                             log(state, &run.id, "denied", &format!("{} — needs approval ({})", d.detail, d.rule));
