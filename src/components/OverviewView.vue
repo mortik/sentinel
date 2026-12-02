@@ -27,23 +27,45 @@ const nextRelease = computed(() => {
   };
 });
 
+function needsAction(i: Item) {
+  return i.checks === "FAILURE" || i.checks === "ERROR" || i.reviewDecision === "CHANGES_REQUESTED";
+}
+
+// Cards are ordered by how soon they need you: production errors, people
+// waiting on you, your own work, then reference lists. Empty cards sink.
+const EMPTY = 100;
+const TODOS_ORDER = 6;
+
+const errorsOrder = computed(() => {
+  const e = overview.value;
+  return e?.errorsError || e?.errors?.incidents.length ? 0 : EMPTY;
+});
+
 const sections = computed(() => {
   const o = overview.value;
   if (!o) return [];
-  const release = o.nextRelease.length
-    ? [{ key: "nextRelease", title: "Next release", hint: nextRelease.value.hint, items: nextRelease.value.items }]
-    : [];
-  return [
-    ...release,
-    { key: "reviews", title: "Review requested", hint: "PRs waiting on your review", items: o.reviews },
-    { key: "assigned", title: "Assigned to you", hint: "Open issues on your plate", items: o.assigned },
-    { key: "myPrs", title: "Your pull requests", hint: "Open PRs you authored", items: o.myPrs },
-    { key: "mentioned", title: "Mentions", hint: "Mentions you have not answered yet", items: o.mentioned },
-  ].concat(
-    o.views.length
-      ? o.views.map((v) => ({ key: v.id, title: v.title, hint: v.query, items: v.items, error: v.error }))
-      : [{ key: "unassigned", title: "Unassigned issues", hint: "Open issues nobody has picked up", items: o.unassigned }],
-  ) as { key: string; title: string; hint: string; items: Item[]; error?: string | null }[];
+  const myPrs = [...o.myPrs].sort((a, b) => Number(needsAction(b)) - Number(needsAction(a)));
+  const listed = [
+    { key: "reviews", title: "Review requested", hint: "PRs waiting on your review", items: o.reviews, rank: 1 },
+    {
+      key: "myPrs",
+      title: "Your pull requests",
+      hint: "Open PRs you authored; failing or with changes requested first",
+      items: myPrs,
+      rank: myPrs.some(needsAction) ? 2 : 5,
+    },
+    { key: "mentioned", title: "Mentions", hint: "Mentions you have not answered yet", items: o.mentioned, rank: 3 },
+    { key: "assigned", title: "Assigned to you", hint: "Open issues on your plate", items: o.assigned, rank: 4 },
+    ...(o.nextRelease.length
+      ? [{ key: "nextRelease", title: "Next release", hint: nextRelease.value.hint, items: nextRelease.value.items, rank: 7 }]
+      : []),
+    ...(o.views.length
+      ? o.views.map((v) => ({ key: v.id, title: v.title, hint: v.query, items: v.items, error: v.error, rank: 8 }))
+      : [{ key: "unassigned", title: "Unassigned issues", hint: "Open issues nobody has picked up", items: o.unassigned, rank: 8 }]),
+  ] as { key: string; title: string; hint: string; items: Item[]; error?: string | null; rank: number }[];
+  return listed
+    .map((sec, i) => ({ ...sec, order: (sec.items.length || sec.error ? sec.rank : EMPTY + sec.rank) * 10 + i }))
+    .sort((a, b) => a.order - b.order);
 });
 
 const presets = computed(() => {
@@ -194,7 +216,7 @@ onUnmounted(() => unlisten?.());
     <div v-if="error" class="error">{{ error }}</div>
 
     <div class="grid">
-      <section v-if="overview?.errors || overview?.errorsError" class="card panel">
+      <section v-if="overview?.errors || overview?.errorsError" class="card panel" :style="{ order: errorsOrder * 10 }">
         <header class="row card-head">
           <h2>{{ overview.errors?.deploy ? "Errors this release" : "Open errors" }}</h2>
           <span class="count" :class="{ zero: !overview.errors?.incidents.length }">
@@ -238,8 +260,14 @@ onUnmounted(() => unlisten?.());
           </li>
         </ul>
       </section>
-      <TodoPanel :config="config" :target-id="target.id" compact @run-started="(r) => emit('run-started', r)" />
-      <section v-for="s in sections" :key="s.key" class="card panel">
+      <TodoPanel
+        :config="config"
+        :target-id="target.id"
+        compact
+        :style="{ order: TODOS_ORDER * 10 }"
+        @run-started="(r) => emit('run-started', r)"
+      />
+      <section v-for="s in sections" :key="s.key" class="card panel" :style="{ order: s.order }">
         <header class="row card-head">
           <h2>{{ s.title }}</h2>
           <span class="count" :class="{ zero: !s.items.length }">[{{ String(s.items.length).padStart(2, "0") }}]</span>
