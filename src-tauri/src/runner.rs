@@ -99,28 +99,47 @@ async fn git(dir: &Path, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
-async fn is_pr(state: &Shared, repo: &str, number: i64) -> bool {
-    let Ok(gh) = state.gh().await else {
-        return false;
-    };
-    let Some((owner, name)) = repo.split_once('/') else {
-        return false;
-    };
+/// The PR's head branch, or None when the number is an issue.
+async fn pr_head(state: &Shared, repo: &str, number: i64) -> Option<String> {
+    let gh = state.gh().await.ok()?;
+    let (owner, name) = repo.split_once('/')?;
     gh.graphql(
-        "query($o: String!, $n: String!, $num: Int!) { repository(owner: $o, name: $n) { issueOrPullRequest(number: $num) { __typename } } }",
+        "query($o: String!, $n: String!, $num: Int!) { repository(owner: $o, name: $n) { issueOrPullRequest(number: $num) { ... on PullRequest { headRefName } } } }",
         serde_json::json!({ "o": owner, "n": name, "num": number }),
     )
     .await
     .ok()
-    .and_then(|d| d.pointer("/repository/issueOrPullRequest/__typename").and_then(Value::as_str).map(|t| t == "PullRequest"))
-    .unwrap_or(false)
+    .and_then(|d| d.pointer("/repository/issueOrPullRequest/headRefName").and_then(Value::as_str).map(String::from))
 }
 
+/// A worktree of `base` that has `branch` checked out.
+async fn worktree_for_branch(base: &Path, branch: &str) -> Option<PathBuf> {
+    let list = git(base, &["worktree", "list", "--porcelain"]).await.ok()?;
+    let wanted = format!("branch refs/heads/{branch}");
+    list.split("\n\n").find_map(|block| {
+        let path = block.lines().find_map(|l| l.strip_prefix("worktree "))?;
+        block
+            .lines()
+            .any(|l| l == wanted)
+            .then(|| PathBuf::from(path))
+            .filter(|p| p.exists())
+    })
+}
+
+fn is_own_worktree(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.starts_with("sentinel-"))
+}
+
+/// `interactive` is a terminal session: it may borrow a PR's worktree even
+/// with uncommitted changes, since you are there to see them.
 async fn prepare_worktree(
     state: &Shared,
     target: &Target,
     run: &mut Run,
     token: &str,
+    interactive: bool,
 ) -> Result<PathBuf> {
     if let Some(existing) = run
         .worktree
@@ -136,6 +155,30 @@ async fn prepare_worktree(
     } else {
         checkout.path_buf()
     };
+    let head = match run.number {
+        Some(n) => pr_head(state, &run.repo, n).await,
+        None => None,
+    };
+    if let Some(head) = &head
+        && let Some(existing) = worktree_for_branch(&base, head).await
+    {
+        let dirty = git(&existing, &["status", "--porcelain"])
+            .await
+            .map(|out| !out.trim().is_empty())
+            .unwrap_or(true);
+        let shown = existing.to_string_lossy().to_string();
+        if interactive || !dirty {
+            run.branch = Some(head.clone());
+            log(state, &run.id, "system", &format!("Using the existing worktree {shown} on {head}"));
+            return Ok(existing);
+        }
+        log(
+            state,
+            &run.id,
+            "system",
+            &format!("{shown} has {head} checked out with uncommitted changes; checking the PR out separately"),
+        );
+    }
     let root = worktree_root(&base, &checkout.worktree_dir).await;
     std::fs::create_dir_all(&root)?;
     let path = root.join(format!("sentinel-{}", run.id));
@@ -159,7 +202,7 @@ async fn prepare_worktree(
         "HEAD"
     };
     match run.number {
-        Some(n) if is_pr(state, &run.repo, n).await => {
+        Some(n) if head.is_some() => {
             git(&base, &["worktree", "add", "--detach", &path_s, start]).await?;
             let checkout_pr = |branch: Option<String>| {
                 let mut cmd = Command::new("gh");
@@ -383,6 +426,8 @@ pub async fn remove_worktree(state: &Shared, run: &Run) -> Result<()> {
     let target = state.require_target(&run.target_id)?;
     if Path::new(wt).starts_with(state.data_dir.join("scratch")) {
         let _ = std::fs::remove_dir_all(wt);
+    } else if !is_own_worktree(Path::new(wt)) {
+        // A borrowed worktree (the PR's own) is yours; Sentinel only lets go of it.
     } else {
         let checkout = target.checkout(&run.repo).unwrap_or_default();
         let base = if checkout.path.trim().is_empty() {
@@ -513,7 +558,7 @@ pub async fn open_in_terminal(
     let target = state.require_target(target_id)?;
     let token = state.gh_token().await?;
     let mut run = db::new_run(&target.id, repo, number, prompt, Source::Dashboard);
-    let dir = prepare_worktree(state, &target, &mut run, &token).await?;
+    let dir = prepare_worktree(state, &target, &mut run, &token, true).await?;
     let prompt = if prompt.trim().is_empty() && number.is_none() {
         None
     } else {
@@ -534,7 +579,7 @@ async fn execute(
     mut stop_rx: oneshot::Receiver<()>,
 ) -> Result<()> {
     let token = state.gh_token().await?;
-    let dir = prepare_worktree(state, target, run, &token).await?;
+    let dir = prepare_worktree(state, target, run, &token, false).await?;
     run.worktree = Some(dir.to_string_lossy().to_string());
     run.status = "running".into();
     state.db.update_run(run)?;
@@ -765,6 +810,27 @@ mod tests {
             "WebFetch(domain:docs.rs)"
         );
         assert_eq!(suggest_rule("Write", &json!({})), "Write");
+    }
+
+    #[tokio::test]
+    async fn finds_the_worktree_that_has_a_branch() {
+        let tmp = std::env::temp_dir().join(format!("sentinel-wtb-{}", uuid::Uuid::new_v4()));
+        let base = tmp.join("repo");
+        std::fs::create_dir_all(&base).unwrap();
+        git(&base, &["init", "-q"]).await.unwrap();
+        git(&base, &["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init"])
+            .await
+            .unwrap();
+        let wt = tmp.join("feature");
+        git(&base, &["worktree", "add", "-q", "-b", "feat/x", wt.to_str().unwrap()])
+            .await
+            .unwrap();
+        let found = worktree_for_branch(&base, "feat/x").await.unwrap();
+        assert_eq!(std::fs::canonicalize(found).unwrap(), std::fs::canonicalize(&wt).unwrap());
+        assert!(worktree_for_branch(&base, "feat/y").await.is_none());
+        assert!(!is_own_worktree(&wt));
+        assert!(is_own_worktree(Path::new("/r/.worktrees/sentinel-abc")));
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[tokio::test]

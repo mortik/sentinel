@@ -30,7 +30,7 @@ It refreshes on every poll (default 60 s) and sends a desktop notification for n
 Every run is `claude -p` in stream-json mode, started in a fresh git worktree named `sentinel-<run-id>`:
 
 - an issue gets a new branch `claude/<number>-<run-id>`
-- a PR is checked out with `gh pr checkout`
+- a PR is checked out with `gh pr checkout`; when the PR's branch already has a worktree, the run uses that one instead, unless it has uncommitted changes (a terminal session uses it anyway). *Remove worktree* never deletes a worktree Sentinel did not create
 
 **Where the worktree goes**
 
