@@ -2,7 +2,7 @@ use crate::config::{Target, expand_home};
 use crate::db::{self, Denial, Run, Source};
 use crate::state::Shared;
 use crate::telegram;
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -169,14 +169,21 @@ async fn prepare_worktree(
         let shown = existing.to_string_lossy().to_string();
         if interactive || !dirty {
             run.branch = Some(head.clone());
-            log(state, &run.id, "system", &format!("Using the existing worktree {shown} on {head}"));
+            log(
+                state,
+                &run.id,
+                "system",
+                &format!("Using the existing worktree {shown} on {head}"),
+            );
             return Ok(existing);
         }
         log(
             state,
             &run.id,
             "system",
-            &format!("{shown} has {head} checked out with uncommitted changes; checking the PR out separately"),
+            &format!(
+                "{shown} has {head} checked out with uncommitted changes; checking the PR out separately"
+            ),
         );
     }
     let root = worktree_root(&base, &checkout.worktree_dir).await;
@@ -206,9 +213,11 @@ async fn prepare_worktree(
             git(&base, &["worktree", "add", "--detach", &path_s, start]).await?;
             let checkout_pr = |branch: Option<String>| {
                 let mut cmd = Command::new("gh");
-                cmd.current_dir(&path)
-                    .env("GH_TOKEN", token)
-                    .args(["pr", "checkout", &n.to_string()]);
+                cmd.current_dir(&path).env("GH_TOKEN", token).args([
+                    "pr",
+                    "checkout",
+                    &n.to_string(),
+                ]);
                 if let Some(b) = branch {
                     cmd.args(["--branch", &b]);
                 }
@@ -565,7 +574,8 @@ pub async fn open_in_terminal(
         Some(initial_prompt(repo, number, prompt.trim()))
     };
     let cfg = state.config();
-    let command = crate::terminal::claude_command(&cfg.claude_bin, &target, &run, prompt.as_deref());
+    let command =
+        crate::terminal::claude_command(&cfg.claude_bin, &target, &run, prompt.as_deref());
     crate::terminal::open(&cfg.terminal, &dir, &command, &crate::terminal::title(&run)).await?;
     Ok(dir)
 }
@@ -726,6 +736,52 @@ async fn execute(
     Ok(())
 }
 
+/// Adds rules to the run's sector and resumes its session so it can retry.
+/// Without explicit rules, the ones suggested for its blocked calls are used.
+pub async fn allow_and_continue(
+    state: &Shared,
+    id: &str,
+    rules: Option<Vec<String>>,
+) -> Result<Run> {
+    let prev = state
+        .db
+        .get_run(id)?
+        .ok_or_else(|| anyhow!("unknown run {id}"))?;
+    let rules: Vec<String> = rules
+        .unwrap_or_else(|| prev.denials.iter().map(|d| d.rule.clone()).collect())
+        .into_iter()
+        .map(|r| r.trim().to_string())
+        .filter(|r| !r.is_empty())
+        .collect();
+    if rules.is_empty() {
+        bail!("run {id} has nothing to allow");
+    }
+    let mut cfg = state.config();
+    let target = cfg
+        .targets
+        .iter_mut()
+        .find(|t| t.id == prev.target_id)
+        .ok_or_else(|| anyhow!("the run's sector no longer exists"))?;
+    for rule in &rules {
+        if !target.allowed_tools.iter().any(|t| t == rule) {
+            target.allowed_tools.push(rule.clone());
+        }
+    }
+    state.save_config(cfg).await?;
+    let req = RunRequest {
+        target_id: prev.target_id.clone(),
+        repo: prev.repo.clone(),
+        number: prev.number,
+        prompt: format!(
+            "These are allowed now: {}. Continue where you stopped.",
+            rules.join(", ")
+        ),
+        source: prev.source.clone(),
+        resume: Some(prev),
+    };
+    start(state.clone(), req).await
+}
+
 async fn deliver(state: &Shared, run: &Run) {
     let cfg = state.config();
     let mut result = run.result.clone().unwrap_or_default();
@@ -744,10 +800,37 @@ async fn deliver(state: &Shared, run: &Run) {
         Some(n) => format!("{}#{n}", run.repo),
         None => run.repo.clone(),
     };
-    state.notify(
-        &format!("Claude run {} — {location}", run.status),
-        &truncate(&result, 180),
-    );
+    let blocked: Vec<&str> = run.denials.iter().map(|d| d.rule.as_str()).collect();
+    if blocked.is_empty() {
+        state.notify(
+            &format!("Claude run {} — {location}", run.status),
+            &truncate(&result, 180),
+        );
+    } else {
+        // The ordinary summary would cut the blocked calls off at its end.
+        state.notify(
+            &format!("Claude run needs approval — {location}"),
+            &truncate(
+                &format!(
+                    "Blocked: {}. Allow them in Runs to continue.",
+                    blocked.join(", ")
+                ),
+                180,
+            ),
+        );
+        if !matches!(run.source, Source::Telegram { .. }) {
+            telegram::broadcast(
+                state,
+                &format!(
+                    "Run {} needs approval — {location}\nBlocked: {}\n\nAllow and continue: /allow {}",
+                    run.id,
+                    blocked.join(", "),
+                    run.id
+                ),
+            )
+            .await;
+        }
+    }
     match &run.source {
         Source::GithubComment { .. } => {
             let Some(n) = run.number else { return };
@@ -773,8 +856,13 @@ async fn deliver(state: &Shared, run: &Run) {
             }
         }
         Source::Telegram { chat_id } => {
+            let allow = if blocked.is_empty() {
+                String::new()
+            } else {
+                format!("\nAllow the blocked calls and continue: /allow {}", run.id)
+            };
             let text = format!(
-                "Run {} {} — {location}\n\n{result}\n\nReply: /reply {} <text>",
+                "Run {} {} — {location}\n\n{result}\n\nReply: /reply {} <text>{allow}",
                 run.id, run.status, run.id
             );
             telegram::send(state, *chat_id, &text).await;
@@ -818,15 +906,41 @@ mod tests {
         let base = tmp.join("repo");
         std::fs::create_dir_all(&base).unwrap();
         git(&base, &["init", "-q"]).await.unwrap();
-        git(&base, &["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init"])
-            .await
-            .unwrap();
+        git(
+            &base,
+            &[
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "user.name=t",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "init",
+            ],
+        )
+        .await
+        .unwrap();
         let wt = tmp.join("feature");
-        git(&base, &["worktree", "add", "-q", "-b", "feat/x", wt.to_str().unwrap()])
-            .await
-            .unwrap();
+        git(
+            &base,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                "feat/x",
+                wt.to_str().unwrap(),
+            ],
+        )
+        .await
+        .unwrap();
         let found = worktree_for_branch(&base, "feat/x").await.unwrap();
-        assert_eq!(std::fs::canonicalize(found).unwrap(), std::fs::canonicalize(&wt).unwrap());
+        assert_eq!(
+            std::fs::canonicalize(found).unwrap(),
+            std::fs::canonicalize(&wt).unwrap()
+        );
         assert!(worktree_for_branch(&base, "feat/y").await.is_none());
         assert!(!is_own_worktree(&wt));
         assert!(is_own_worktree(Path::new("/r/.worktrees/sentinel-abc")));

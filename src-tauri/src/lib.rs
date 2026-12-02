@@ -199,7 +199,10 @@ async fn get_releases(
 }
 
 #[tauri::command]
-async fn get_dependabot(state: State<'_, Shared>, target_id: String) -> CmdResult<Vec<github::Item>> {
+async fn get_dependabot(
+    state: State<'_, Shared>,
+    target_id: String,
+) -> CmdResult<Vec<github::Item>> {
     let target = state.require_target(&target_id).map_err(err)?;
     let gh = state.gh().await.map_err(|e| format!("{e:#}"))?;
     gh.dependabot(&target).await.map_err(|e| format!("{e:#}"))
@@ -282,31 +285,7 @@ async fn allow_and_continue(
     id: String,
     rules: Vec<String>,
 ) -> CmdResult<Run> {
-    let prev = state.db.get_run(&id).map_err(err)?.ok_or("unknown run")?;
-    let mut cfg = state.config();
-    let target = cfg
-        .targets
-        .iter_mut()
-        .find(|t| t.id == prev.target_id)
-        .ok_or("the run's sector no longer exists")?;
-    for rule in rules.iter().map(|r| r.trim()).filter(|r| !r.is_empty()) {
-        if !target.allowed_tools.iter().any(|t| t == rule) {
-            target.allowed_tools.push(rule.to_string());
-        }
-    }
-    state.save_config(cfg).await.map_err(err)?;
-    let req = RunRequest {
-        target_id: prev.target_id.clone(),
-        repo: prev.repo.clone(),
-        number: prev.number,
-        prompt: format!(
-            "These are allowed now: {}. Continue where you stopped.",
-            rules.join(", ")
-        ),
-        source: prev.source.clone(),
-        resume: Some(prev),
-    };
-    runner::start(state.inner().clone(), req)
+    runner::allow_and_continue(state.inner(), &id, Some(rules))
         .await
         .map_err(|e| format!("{e:#}"))
 }

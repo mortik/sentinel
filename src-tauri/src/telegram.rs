@@ -11,6 +11,7 @@ const HELP: &str = "Commands:
 /reply <run-id> <text> — continue a run's session
 /log <run-id> — result or latest output of a run
 /stop <run-id> — stop a running run
+/allow <run-id> — allow a run's blocked tool calls and continue it
 /targets — configured targets
 /todo <text> — add a todo
 /todos — open todos
@@ -187,6 +188,23 @@ async fn handle(state: &Shared, chat: i64, text: &str) -> String {
                 Err(e) => format!("Could not start: {e:#}"),
             }
         }
+        "/allow" => match state.db.find_run_prefix(rest) {
+            Ok(Some(run)) if !rest.is_empty() && !run.denials.is_empty() => {
+                let rules: Vec<String> = run.denials.iter().map(|d| d.rule.clone()).collect();
+                match runner::allow_and_continue(state, &run.id, None).await {
+                    Ok(next) => format!(
+                        "Allowed {}. Continuing as run {}.",
+                        rules.join(", "),
+                        next.id
+                    ),
+                    Err(e) => format!("Could not continue: {e:#}"),
+                }
+            }
+            Ok(Some(run)) if !rest.is_empty() => {
+                format!("Run {} has no blocked tool calls.", run.id)
+            }
+            _ => format!("No run {rest}."),
+        },
         "/stop" => match state.db.find_run_prefix(rest) {
             Ok(Some(run)) if runner::stop(state, &run.id).await => format!("Stopping {}.", run.id),
             _ => format!("No running run {rest}."),

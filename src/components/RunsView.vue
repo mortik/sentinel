@@ -115,6 +115,7 @@ onUnmounted(() => unlisten?.());
       <li v-for="r in runs" :key="r.id" :class="{ active: r.id === selected }" @click="selected = r.id">
         <div class="row">
           <span class="badge" :class="statusClass(r.status)">{{ r.status }}</span>
+          <span v-if="r.denials.length && r.status !== 'running' && r.status !== 'queued'" class="badge warn">needs approval</span>
           <span class="loc">{{ r.repo }}<template v-if="r.number">#{{ r.number }}</template></span>
           <span class="spacer" />
           <span class="muted small">{{ timeAgo(r.createdAt) }}</span>
