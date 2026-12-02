@@ -165,13 +165,14 @@ fn mention_still_open(node: &Value, login: &str) -> bool {
         "Bot" => String::new(),
         _ => s(v, "/author/login"),
     };
-    let mut events = vec![(
-        s(node, "/createdAt"),
-        author(node),
-        s(node, "/mentionBody"),
-    )];
+    let mut events = vec![(s(node, "/createdAt"), author(node), s(node, "/mentionBody"))];
     for list in ["/mentionComments/nodes", "/mentionReviews/nodes"] {
-        for c in node.pointer(list).and_then(Value::as_array).into_iter().flatten() {
+        for c in node
+            .pointer(list)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
             events.push((s(c, "/createdAt"), author(c), s(c, "/body")));
         }
     }
@@ -181,7 +182,11 @@ fn mention_still_open(node: &Value, login: &str) -> bool {
         .filter(|(_, a, body)| !a.is_empty() && !mine(a) && mentions_login(body, login))
         .map(|(at, ..)| at)
         .max();
-    let last_mine = events.iter().filter(|(_, a, _)| mine(a)).map(|(at, ..)| at).max();
+    let last_mine = events
+        .iter()
+        .filter(|(_, a, _)| mine(a))
+        .map(|(at, ..)| at)
+        .max();
     match (last_mention, last_mine) {
         (Some(m), Some(a)) => m > a,
         (None, Some(_)) => false,
@@ -358,9 +363,12 @@ impl Gh {
         Ok(o)
     }
 
-/// Review requests, unanswered mentions and assigned issues: what is worth a
+    /// Review requests, unanswered mentions and assigned issues: what is worth a
     /// notification when it is new.
-    pub async fn needs_you(&self, target: &crate::config::Target) -> Result<Vec<(&'static str, Item)>> {
+    pub async fn needs_you(
+        &self,
+        target: &crate::config::Target,
+    ) -> Result<Vec<(&'static str, Item)>> {
         let o = self.main_sections(&target.search_qualifier()).await?;
         Ok([
             ("Review requested", o.reviews),
@@ -1144,4 +1152,3 @@ mod tests {
         assert!(!mention_still_open(&node("2026-12-01T11:00:00Z"), "mortik"));
     }
 }
-

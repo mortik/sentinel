@@ -1,10 +1,10 @@
-use std::collections::HashSet;
 use crate::db::Source;
 use crate::runner::{self, MARKER, RunRequest};
 use crate::state::Shared;
 use crate::telegram;
 use anyhow::Result;
 use chrono::{DateTime, Duration, SecondsFormat, Utc};
+use std::collections::HashSet;
 use std::path::Path;
 
 /// Search indexing lags behind writes; re-scan this window and rely on dedupe.
@@ -60,16 +60,26 @@ fn parse_ts(s: &str) -> Option<DateTime<Utc>> {
 /// there on the previous poll. The first poll only records what is there, and
 /// something that leaves and comes back (a review requested again) notifies
 /// again.
-async fn notify_needs_you(state: &Shared, gh: &crate::github::Gh, target: &crate::config::Target) -> Result<()> {
+async fn notify_needs_you(
+    state: &Shared,
+    gh: &crate::github::Gh,
+    target: &crate::config::Target,
+) -> Result<()> {
     let key = format!("needs-you:{}", target.id);
     let seen: Option<HashSet<String>> = state
         .db
         .kv_get(&key)?
         .and_then(|v| serde_json::from_str(&v).ok());
     let current = gh.needs_you(target).await?;
-    let now: HashSet<String> = current.iter().map(|(why, i)| format!("{why}|{}", i.url)).collect();
+    let now: HashSet<String> = current
+        .iter()
+        .map(|(why, i)| format!("{why}|{}", i.url))
+        .collect();
     if let Some(seen) = seen {
-        for (why, item) in current.iter().filter(|(why, i)| !seen.contains(&format!("{why}|{}", i.url))) {
+        for (why, item) in current
+            .iter()
+            .filter(|(why, i)| !seen.contains(&format!("{why}|{}", i.url)))
+        {
             let title = format!("{why}: {}#{}", item.repo, item.number);
             let body = format!("{} (by {})", item.title, item.author);
             state.notify(&title, &body);

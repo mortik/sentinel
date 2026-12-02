@@ -17,7 +17,12 @@ pub fn quote(s: &str) -> String {
 /// The interactive `claude` for a run: it resumes the run's session, if any,
 /// with the same config directory (sessions are stored there) and model, and
 /// starts on `prompt` when given.
-pub fn claude_command(claude_bin: &str, target: &Target, run: &Run, prompt: Option<&str>) -> String {
+pub fn claude_command(
+    claude_bin: &str,
+    target: &Target,
+    run: &Run,
+    prompt: Option<&str>,
+) -> String {
     let mut parts = Vec::new();
     if let Some(dir) = target.claude_dir() {
         let dir = quote(&dir.to_string_lossy());
@@ -71,7 +76,11 @@ pub async fn open(template: &str, dir: &Path, command: &str, title: &str) -> Res
         .context("starting the terminal")?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr);
-        bail!("the terminal command failed ({}): {}", out.status, err.trim());
+        bail!(
+            "the terminal command failed ({}): {}",
+            out.status,
+            err.trim()
+        );
     }
     Ok(())
 }
@@ -84,7 +93,8 @@ const WARP_CONFIG: &str = "sentinel.yaml";
 /// Warp has no CLI that runs a command in a new tab, but a launch
 /// configuration can, so each open rewrites one and launches it.
 fn warp(dir: &str, command: &str, title: &str) -> Result<Command> {
-    let configs = warp_config_dir().context("no home directory for Warp's launch configurations")?;
+    let configs =
+        warp_config_dir().context("no home directory for Warp's launch configurations")?;
     std::fs::create_dir_all(&configs)?;
     let yaml = warp_yaml(dir, command, title);
     std::fs::write(configs.join(WARP_CONFIG), yaml)?;
@@ -118,7 +128,8 @@ fn warp_config_dir() -> Option<std::path::PathBuf> {
     #[cfg(target_os = "macos")]
     return std::env::home_dir().map(|h| h.join(".warp/launch_configurations"));
     #[cfg(all(unix, not(target_os = "macos")))]
-    return std::env::home_dir().map(|h| h.join(".local/share/warp-terminal/launch_configurations"));
+    return std::env::home_dir()
+        .map(|h| h.join(".local/share/warp-terminal/launch_configurations"));
     #[cfg(windows)]
     return std::env::var_os("APPDATA")
         .map(|d| std::path::PathBuf::from(d).join("warp/Warp/data/launch_configurations"));
@@ -185,7 +196,13 @@ mod tests {
             model: Some("opus".into()),
             ..Default::default()
         };
-        let mut run = crate::db::new_run(&target.id, "acme/app", Some(7), "x", crate::db::Source::Dashboard);
+        let mut run = crate::db::new_run(
+            &target.id,
+            "acme/app",
+            Some(7),
+            "x",
+            crate::db::Source::Dashboard,
+        );
         run.session_id = Some("abc".into());
         assert_eq!(
             claude_command("claude", &target, &run, None),
