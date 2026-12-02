@@ -40,7 +40,7 @@ Every run is `claude -p` in stream-json mode, started in a fresh git worktree na
 
 **Blocked tools.** A tool call the run wasn't allowed to make is listed on the run. *Allow & continue* adds the suggested rule (e.g. `Bash(git push *)`) to the sector and resumes the session. GitHub and Telegram replies list the blocked calls too.
 
-Follow-ups resume the same Claude session in the same worktree and continue the same run.
+Follow-ups resume the same Claude session in the same worktree and continue the same run. **Retry** on a failed, stopped or interrupted run continues its session, or starts it over with the original request when it never got that far (e.g. the worktree could not be set up).
 
 **Start in terminal** in the *Claude* / *Ask Claude…* dialog skips the headless run: it sets up a worktree the same way and opens an interactive `claude` there with your prompt (or none). Nothing is recorded under Runs, and the worktree stays until you remove it.
 

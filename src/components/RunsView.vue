@@ -141,6 +141,15 @@ onUnmounted(() => unlisten?.());
         <button v-if="run.number" @click="openUrl(`https://github.com/${run.repo}/issues/${run.number}`)">GitHub</button>
         <button v-if="run.source.kind === 'githubComment'" @click="openUrl((run.source as any).commentUrl)">Comment</button>
         <button v-if="active" class="danger" :disabled="busy" @click="act(() => api.stopRun(run!.id))">Stop</button>
+        <button
+          v-if="!active && ['failed', 'interrupted', 'stopped'].includes(run.status)"
+          class="primary"
+          :disabled="busy"
+          :title="run.sessionId ? 'Resume the session and continue where it stopped' : 'Start the run again with its original request'"
+          @click="act(() => api.retryRun(run!.id))"
+        >
+          Retry
+        </button>
         <template v-else-if="run.worktree">
           <button :disabled="busy" title="Continue this session interactively in a terminal" @click="act(() => api.openTerminal(run!.id))">
             Open in terminal

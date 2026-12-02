@@ -334,6 +334,7 @@ export const api = {
   startRun: (targetId: string, repo: string, number: number | null, prompt: string) =>
     invoke<Run>("start_run", { targetId, repo, number, prompt }),
   replyRun: (id: string, prompt: string) => invoke<Run>("reply_run", { id, prompt }),
+  retryRun: (id: string) => invoke<Run>("retry_run", { id }),
   allowAndContinue: (id: string, rules: string[]) => invoke<Run>("allow_and_continue", { id, rules }),
   stopRun: (id: string) => invoke<boolean>("stop_run", { id }),
   openTerminal: (id: string) => invoke<void>("open_terminal", { id }),

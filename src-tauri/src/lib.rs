@@ -252,6 +252,29 @@ async fn reply_run(state: State<'_, Shared>, id: String, prompt: String) -> CmdR
         .map_err(|e| format!("{e:#}"))
 }
 
+/// Runs a failed, stopped or interrupted run again in place: it resumes the
+/// session when there is one, else starts over with the original request.
+#[tauri::command]
+async fn retry_run(state: State<'_, Shared>, id: String) -> CmdResult<Run> {
+    let prev = state.db.get_run(&id).map_err(err)?.ok_or("unknown run")?;
+    let prompt = if prev.session_id.is_some() {
+        "The previous attempt ended before it was done. Continue where you stopped.".to_string()
+    } else {
+        prev.prompt.clone()
+    };
+    let req = RunRequest {
+        target_id: prev.target_id.clone(),
+        repo: prev.repo.clone(),
+        number: prev.number,
+        prompt,
+        source: prev.source.clone(),
+        resume: Some(prev),
+    };
+    runner::start(state.inner().clone(), req)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
 /// Adds rules to the run's sector and resumes the session so it can retry.
 #[tauri::command]
 async fn allow_and_continue(
@@ -424,6 +447,7 @@ pub fn run() {
             get_run_events,
             start_run,
             reply_run,
+            retry_run,
             allow_and_continue,
             stop_run,
             open_terminal,
