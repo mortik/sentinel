@@ -152,13 +152,26 @@ async fn prepare_worktree(
     match run.number {
         Some(n) if is_pr(state, &run.repo, n).await => {
             git(&base, &["worktree", "add", "--detach", &path_s, start]).await?;
-            let out = Command::new("gh")
-                .current_dir(&path)
-                .env("GH_TOKEN", token)
-                .args(["pr", "checkout", &n.to_string()])
-                .output()
-                .await
-                .context("running gh pr checkout")?;
+            let checkout_pr = |branch: Option<String>| {
+                let mut cmd = Command::new("gh");
+                cmd.current_dir(&path)
+                    .env("GH_TOKEN", token)
+                    .args(["pr", "checkout", &n.to_string()]);
+                if let Some(b) = branch {
+                    cmd.args(["--branch", &b]);
+                }
+                cmd.output()
+            };
+            let mut out = checkout_pr(None).await.context("running gh pr checkout")?;
+            // git allows a branch in one worktree only; when the PR's branch is
+            // already checked out elsewhere, use a local branch that tracks it.
+            if !out.status.success()
+                && String::from_utf8_lossy(&out.stderr).contains("is already used by worktree")
+            {
+                out = checkout_pr(Some(format!("sentinel/pr-{n}-{}", run.id)))
+                    .await
+                    .context("running gh pr checkout")?;
+            }
             if !out.status.success() {
                 bail!(
                     "gh pr checkout {n}: {}",
@@ -462,6 +475,8 @@ fn system_prompt(run: &Run) -> String {
         "You are running unattended, started from Sentinel. Nobody can answer questions during the run, \
          so make reasonable decisions and state assumptions. Work inside the current directory. \
          Do not push, open pull requests or comment on GitHub unless the request asks for it. \
+         When you push and the current branch's name differs from its upstream, push with \
+         `git push origin HEAD:<upstream branch>`. \
          End with a concise markdown summary of what you did or found; it will be {reply_to}."
     )
 }
