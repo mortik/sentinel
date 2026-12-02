@@ -140,6 +140,15 @@ async fn prepare_worktree(
     std::fs::create_dir_all(&root)?;
     let path = root.join(format!("sentinel-{}", run.id));
     let path_s = path.to_string_lossy().to_string();
+    // Left over from an earlier attempt of this run that failed while setting
+    // up; the path is named after the run, so nothing else lives there.
+    if path.exists() {
+        let _ = git(&base, &["worktree", "remove", "--force", &path_s]).await;
+        if path.exists() {
+            std::fs::remove_dir_all(&path)?;
+        }
+        let _ = git(&base, &["worktree", "prune"]).await;
+    }
     let _ = git(&base, &["fetch", "--quiet", "origin"]).await;
     let start = if git(&base, &["rev-parse", "--verify", "--quiet", "origin/HEAD"])
         .await
@@ -185,7 +194,7 @@ async fn prepare_worktree(
                 Some(n) => format!("claude/{n}-{}", run.id),
                 None => format!("claude/run-{}", run.id),
             };
-            git(&base, &["worktree", "add", "-b", &branch, &path_s, start]).await?;
+            git(&base, &["worktree", "add", "-B", &branch, &path_s, start]).await?;
             run.branch = Some(branch);
         }
     }
