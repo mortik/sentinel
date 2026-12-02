@@ -577,6 +577,13 @@ async function save() {
       <div class="row toggles">
         <label class="check"><input v-model="input.notify" type="checkbox" /> Desktop notification</label>
         <label class="check"><input v-model="input.forwardTelegram" type="checkbox" /> Forward to Telegram</label>
+        <label
+          v-if="input.source.kind === 'feed' && input.source.revisionField.trim()"
+          class="check"
+          title="When the revision field changes (e.g. an error occurring again), the item comes back as unread either way"
+        >
+          <input v-model="input.notifyAgain" type="checkbox" /> Also when an item comes back
+        </label>
       </div>
 
       <div v-if="tests[input.id]" class="test">

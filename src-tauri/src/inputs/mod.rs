@@ -105,10 +105,11 @@ pub async fn ingest(
             (None, Some(t)) => t.clone(),
             (None, None) => item.body.clone(),
         };
-        if input.notify {
+        let announce = stored != crate::db::Stored::Resurfaced || input.notify_again;
+        if announce && input.notify {
             state.notify(&source, &line.chars().take(180).collect::<String>());
         }
-        if input.forward_telegram {
+        if announce && input.forward_telegram {
             let link = item
                 .url
                 .as_deref()

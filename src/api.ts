@@ -111,6 +111,7 @@ export interface Input {
   enabled: boolean;
   notify: boolean;
   forwardTelegram: boolean;
+  notifyAgain: boolean;
   targetId: string | null;
   source: InputSource;
 }
@@ -396,7 +397,7 @@ export function timeAgo(iso: string): string {
 }
 
 function baseInput(label: string, source: InputSource): Input {
-  return { id: crypto.randomUUID(), label, enabled: true, notify: true, forwardTelegram: false, targetId: null, source };
+  return { id: crypto.randomUUID(), label, enabled: true, notify: true, forwardTelegram: false, notifyAgain: false, targetId: null, source };
 }
 
 export function newFeedSource(): FeedSource {

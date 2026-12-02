@@ -45,6 +45,9 @@ pub struct Input {
     pub enabled: bool,
     pub notify: bool,
     pub forward_telegram: bool,
+    /// Also notify when an item comes back because its revision changed,
+    /// e.g. an error incident occurring again.
+    pub notify_again: bool,
     /// Sector whose repos are offered when starting a Claude run from an item.
     pub target_id: Option<String>,
     pub source: InputSource,
@@ -58,6 +61,7 @@ impl Default for Input {
             enabled: true,
             notify: true,
             forward_telegram: false,
+            notify_again: false,
             target_id: None,
             source: InputSource::Feed(Box::default()),
         }
