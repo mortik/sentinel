@@ -255,6 +255,8 @@ export interface Deploy {
   shortRevision: string;
   deployedAt: string;
   exceptionCount: number;
+  previousShortRevision: string | null;
+  previousExceptionCount: number | null;
 }
 
 export interface AppErrors {

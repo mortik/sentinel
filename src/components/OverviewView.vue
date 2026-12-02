@@ -8,7 +8,15 @@ import { api, on, timeAgo, type Config, type ErrorIncident, type Item, type Over
 import TodoPanel from "./TodoPanel.vue";
 
 const props = defineProps<{ target: Target; config: Config }>();
-const emit = defineEmits<{ "run-started": [run: Run] }>();
+const emit = defineEmits<{ "run-started": [run: Run]; "open-settings": [] }>();
+
+// A sector not yet linked to AppSignal still gets the card, pointing at the
+// setting, as soon as there is an AppSignal input to link.
+const appsignalUnlinked = computed(
+  () =>
+    !props.target.appsignalInputId &&
+    props.config.inputs.some((i) => i.source.kind === "feed" && i.source.url.includes("appsignal.com")),
+);
 
 const overview = cached<Overview | null>(() => `overview:${props.target.id}`, null);
 const loading = ref(false);
@@ -244,23 +252,38 @@ onUnmounted(() => unlisten?.());
     <div v-if="error" class="error">{{ error }}</div>
 
     <div class="grid">
-      <section v-if="overview?.errors || overview?.errorsError" class="card panel" :style="{ order: errorsOrder * 10 }">
+      <section
+        v-if="overview?.errors || overview?.errorsError || appsignalUnlinked"
+        class="card panel"
+        :style="{ order: errorsOrder * 10 }"
+      >
         <header class="row card-head">
-          <h2>{{ overview.errors?.deploy ? "Errors this release" : "Open errors" }}</h2>
-          <span class="count" :class="{ zero: !overview.errors?.incidents.length }">
-            [{{ String(overview.errors?.incidents.length ?? 0).padStart(2, "0") }}]
+          <h2>{{ overview?.errors?.deploy || appsignalUnlinked ? "Errors this release" : "Open errors" }}</h2>
+          <span class="count" :class="{ zero: !overview?.errors?.incidents.length }">
+            [{{ String(overview?.errors?.incidents.length ?? 0).padStart(2, "0") }}]
           </span>
           <span class="spacer" />
-          <span v-if="overview.errors?.deploy" class="muted small hint">
+          <span v-if="overview?.errors?.deploy" class="muted small hint">
             deploy {{ overview.errors.deploy.shortRevision }} · T-{{ timeAgo(overview.errors.deploy.deployedAt) }}
           </span>
-          <span v-else-if="overview.errors && target.appsignalScope !== 'open'" class="muted small hint">
+          <span v-else-if="overview?.errors && target.appsignalScope !== 'open'" class="muted small hint">
             no deploys reported to AppSignal
           </span>
         </header>
-        <p v-if="overview.errorsError" class="error view-error">{{ overview.errorsError }}</p>
-        <p v-else-if="!overview.errors?.incidents.length" class="none hud-label">
-          <template v-if="overview.errors?.deploy">// No errors since deploy {{ overview.errors.deploy.shortRevision }}</template>
+        <div v-if="appsignalUnlinked && !overview?.errors" class="none row">
+          <span class="muted">This sector is not linked to an AppSignal input yet.</span>
+          <span class="spacer" />
+          <button class="nowrap" @click="emit('open-settings')">Link AppSignal</button>
+        </div>
+        <p v-else-if="overview?.errorsError" class="error view-error">{{ overview.errorsError }}</p>
+        <p v-else-if="!overview?.errors?.incidents.length" class="none hud-label">
+          <template v-if="overview?.errors?.deploy">
+            // No errors since deploy {{ overview.errors.deploy.shortRevision }}
+            <template v-if="overview.errors.deploy.previousShortRevision">
+              · the previous deploy {{ overview.errors.deploy.previousShortRevision }} had
+              {{ overview.errors.deploy.previousExceptionCount ?? 0 }}
+            </template>
+          </template>
           <template v-else>// No open errors</template>
         </p>
         <ul v-else>
@@ -503,6 +526,11 @@ ul {
 
 .kind.pr {
   color: var(--ok);
+}
+
+.nowrap {
+  white-space: nowrap;
+  flex: none;
 }
 
 .kind.err {

@@ -21,6 +21,9 @@ pub struct Deploy {
     pub short_revision: String,
     pub deployed_at: String,
     pub exception_count: i64,
+    /// The deploy before, so an empty current deploy reads in context.
+    pub previous_short_revision: Option<String>,
+    pub previous_exception_count: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -42,7 +45,7 @@ pub struct ErrorIncident {
 }
 
 const MARKER_QUERY: &str = r#"query($appId: String!) {
-  app(id: $appId) { deployMarkers(limit: 1) { id revision shortRevision createdAt exceptionCount } }
+  app(id: $appId) { deployMarkers(limit: 2) { id revision shortRevision createdAt exceptionCount } }
 }"#;
 
 const OPEN_QUERY: &str = r#"query($appId: String!) {
@@ -198,7 +201,10 @@ pub async fn app_errors(feed: &FeedConfig, scope: ErrorScope) -> Result<AppError
             .pointer("/app/deployMarkers/0")
             .filter(|m| !m.is_null())
         {
-            return deploy_errors(feed, &app_id, marker, &link).await;
+            let previous = data
+                .pointer("/app/deployMarkers/1")
+                .filter(|m| !m.is_null());
+            return deploy_errors(feed, &app_id, marker, previous, &link).await;
         }
     }
 
@@ -220,6 +226,7 @@ async fn deploy_errors(
     feed: &FeedConfig,
     app_id: &str,
     marker: &Value,
+    previous: Option<&Value>,
     link: &str,
 ) -> Result<AppErrors> {
     let marker_id = str_at(marker, "/id").unwrap_or_default();
@@ -245,6 +252,8 @@ async fn deploy_errors(
             short_revision: str_at(marker, "/shortRevision").unwrap_or_default(),
             deployed_at: str_at(marker, "/createdAt").unwrap_or_default(),
             exception_count: marker["exceptionCount"].as_i64().unwrap_or(0),
+            previous_short_revision: previous.and_then(|m| str_at(m, "/shortRevision")),
+            previous_exception_count: previous.and_then(|m| m["exceptionCount"].as_i64()),
         }),
         incidents,
     })

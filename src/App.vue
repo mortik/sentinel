@@ -165,6 +165,7 @@ onUnmounted(() => unlisten.forEach((u) => u()));
         :target="currentTarget"
         :config="config!"
         @run-started="openRun"
+        @open-settings="view = { kind: 'settings' }"
       />
       <div v-else-if="view.kind === 'todos' && config" class="todos-page">
         <header>
