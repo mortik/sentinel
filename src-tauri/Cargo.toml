@@ -1,6 +1,6 @@
 [package]
 name = "sentinel"
-version = "0.1.0"
+version = "0.2.0"
 description = "Watches GitHub orgs and repos and runs Claude Code on them"
 authors = ["Marten Klitzke"]
 license = "MIT"
