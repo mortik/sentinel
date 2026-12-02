@@ -89,7 +89,10 @@ pub async fn run_loop(state: Shared) {
             ) else {
                 continue;
             };
-            let reply = if tg.allowed_chat_ids.contains(&chat) {
+            // Read now, not from `tg`: the long poll may have started before
+            // this chat id was added.
+            let allowed = state.config().telegram.allowed_chat_ids;
+            let reply = if allowed.contains(&chat) {
                 handle(&state, chat, text).await
             } else {
                 format!("Not authorised. Add chat id {chat} in Sentinel → Settings → Telegram.")
