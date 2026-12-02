@@ -218,8 +218,9 @@ onUnmounted(() => unlisten?.());
             <div class="item-main" role="link" tabindex="0" @click="e.url && openUrl(e.url)" @keydown.enter="e.url && openUrl(e.url)">
               <div class="title">
                 <span class="kind err">ERR</span>
-                {{ e.name }}<span v-if="e.message" class="muted err-message"> · {{ e.message }}</span>
+                {{ e.name }}
               </div>
+              <div v-if="e.message" class="muted err-message" :title="e.message">{{ e.message }}</div>
               <div class="meta muted">
                 <span class="mono">#{{ e.number }}</span> ·
                 <template v-if="overview.errors?.deploy">{{ e.inDeploy }}× this deploy · {{ e.total }} total</template>
@@ -426,6 +427,7 @@ ul {
   font-weight: 600;
   font-size: 15px;
   line-height: 1.3;
+  overflow-wrap: anywhere;
 }
 
 .item:hover .title {
@@ -452,7 +454,14 @@ ul {
 }
 
 .err-message {
-  font-weight: 500;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.35;
+  margin-top: 2px;
 }
 
 .kind.issue {
