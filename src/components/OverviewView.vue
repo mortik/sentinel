@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { enterToSend } from "../enterToSend";
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -95,7 +96,7 @@ function investigate(incident: ErrorIncident) {
 }
 
 async function start() {
-  if (!asking.value) return;
+  if (!asking.value || starting.value || !asking.value.prompt.trim() || !asking.value.repo.includes("/")) return;
   starting.value = true;
   startError.value = null;
   try {
@@ -176,7 +177,7 @@ onUnmounted(() => unlisten?.());
       <div class="presets">
         <button v-for="p in presets" :key="p" class="preset" @click="asking.prompt = p">{{ p }}</button>
       </div>
-      <textarea v-model="asking.prompt" placeholder="What should Claude do?" rows="3" @keydown.meta.enter="start" @keydown.ctrl.enter="start" />
+      <textarea v-model="asking.prompt" placeholder="What should Claude do?" rows="3" @keydown="enterToSend($event, start)" />
       <div v-if="startError" class="error">{{ startError }}</div>
       <div class="row">
         <span class="muted small">

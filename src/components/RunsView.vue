@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { enterToSend } from "../enterToSend";
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -87,7 +88,7 @@ async function act(fn: () => Promise<unknown>) {
 }
 
 function sendReply() {
-  if (!run.value || !reply.value.trim()) return;
+  if (!run.value || busy.value || active.value || !reply.value.trim()) return;
   const id = run.value.id;
   act(async () => {
     await api.replyRun(id, reply.value.trim());
@@ -178,7 +179,7 @@ onUnmounted(() => unlisten?.());
       <div v-if="error" class="error">{{ error }}</div>
 
       <div v-if="!active && run.sessionId" class="reply">
-        <textarea v-model="reply" rows="2" placeholder="Follow up in the same session and worktree…" @keydown.meta.enter="sendReply" @keydown.ctrl.enter="sendReply" />
+        <textarea v-model="reply" rows="2" placeholder="Follow up in the same session and worktree…" @keydown="enterToSend($event, sendReply)" />
         <button class="primary" :disabled="busy || !reply.trim()" @click="sendReply">Send</button>
       </div>
     </section>
