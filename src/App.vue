@@ -8,10 +8,11 @@ import SettingsView from "./components/SettingsView.vue";
 import InboxView from "./components/InboxView.vue";
 import TodoPanel from "./components/TodoPanel.vue";
 import ReleasesView from "./components/ReleasesView.vue";
+import DependabotView from "./components/DependabotView.vue";
 import SentinelLogo from "./components/SentinelLogo.vue";
 import { applyTheme } from "./theme";
 
-type View = { kind: "target"; id: string } | { kind: "inbox" } | { kind: "todos" } | { kind: "releases" } | { kind: "runs" } | { kind: "settings" };
+type View = { kind: "target"; id: string } | { kind: "inbox" } | { kind: "todos" } | { kind: "releases" } | { kind: "dependabot" } | { kind: "runs" } | { kind: "settings" };
 
 const config = ref<Config | null>(null);
 const viewer = ref<string | null>(null);
@@ -118,6 +119,9 @@ onUnmounted(() => unlisten.forEach((u) => u()));
         <button class="nav-item" :class="{ active: view.kind === 'releases' }" @click="view = { kind: 'releases' }">
           <span class="nav-text">Releases</span>
         </button>
+        <button class="nav-item" :class="{ active: view.kind === 'dependabot' }" @click="view = { kind: 'dependabot' }">
+          <span class="nav-text">Dependabot</span>
+        </button>
 
         <div class="hud-label nav-label">// Comms</div>
         <button class="nav-item" :class="{ active: view.kind === 'inbox' }" @click="view = { kind: 'inbox' }">
@@ -171,6 +175,7 @@ onUnmounted(() => unlisten.forEach((u) => u()));
         <TodoPanel :config="config" @run-started="openRun" />
       </div>
       <ReleasesView v-else-if="view.kind === 'releases' && config" :config="config" />
+      <DependabotView v-else-if="view.kind === 'dependabot' && config" :config="config" @run-started="openRun" />
       <InboxView v-else-if="view.kind === 'inbox' && config" :config="config" @run-started="openRun" />
       <RunsView
         v-else-if="view.kind === 'runs' && config"

@@ -11,9 +11,8 @@ For each target (an org such as `fleetyards`, or a repo such as `fleetyards/flee
 - **Your pull requests** — with CI and review state
 - **Mentions** — open items mentioning you that are not yours, until you comment or review after the latest mention (bots and items already in review requests are left out)
 - **Unassigned issues** — open issues nobody has picked up
-- **Dependabot** — open dependency update PRs, passing ones first; they stay out of *Review requested* and *Mentions*
 
-Cards are ordered by how soon they need you: errors, review requests, your PRs with failing checks or changes requested (failing ones first), mentions, assigned issues, then todos, Dependabot, the next release and the issue lists. Empty cards move to the end.
+Cards are ordered by how soon they need you: errors, review requests, your PRs with failing checks or changes requested (failing ones first), mentions, assigned issues, then todos, the next release and the issue lists. Empty cards move to the end.
 
 Instead of the generic unassigned list, a target can define **open issue views**. Each view filters by:
 
@@ -87,6 +86,13 @@ The Releases page shows, for each repo in a sector:
 - recent runs of workflows whose name mentions deploy or release
 
 Org sectors list the 20 most recently pushed repos that release or deploy at all.
+
+## Dependabot
+
+The Dependabot page lists each sector's open Dependabot PRs by repo, passing ones first. They stay off the dashboard's *Review requested* and *Mentions*.
+
+- **Run /deps** starts a Claude run on the repo with the configured command (Settings → General, default `/deps`); *in terminal* runs it interactively instead. The command must exist for the sector's Claude account, e.g. as a skill.
+- **Check** starts a run that reads a PR's changelog, checks how the repo uses the package and says whether it is safe to merge.
 
 ## Inbox
 

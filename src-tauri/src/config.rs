@@ -13,6 +13,8 @@ pub struct Config {
     /// How "Open in terminal" starts claude: a command with `{dir}`,
     /// `{command}` and `{title}`, or empty for the system terminal.
     pub terminal: String,
+    /// What the Dependabot page asks Claude to run on a repo's update queue.
+    pub dependabot_command: String,
     pub telegram: TelegramConfig,
     pub targets: Vec<Target>,
     pub inputs: Vec<Input>,
@@ -27,6 +29,7 @@ impl Default for Config {
             comment_signature: "🤖".into(),
             theme: "holo".into(),
             terminal: String::new(),
+            dependabot_command: "/deps".into(),
             telegram: TelegramConfig::default(),
             targets: Vec::new(),
             inputs: Vec::new(),

@@ -259,13 +259,12 @@ async fn overview(state: &Shared) -> String {
                         .join(" · ")
                 };
                 out.push(format!(
-                    "■ {}\nReviews: {} · My PRs: {} · Assigned: {} · Mentions: {} · Dependabot: {} · {open_issues}",
+                    "■ {}\nReviews: {} · My PRs: {} · Assigned: {} · Mentions: {} · {open_issues}",
                     t.label,
                     o.reviews.len(),
                     o.my_prs.len(),
                     o.assigned.len(),
-                    o.mentioned.len(),
-                    o.dependabot.len()
+                    o.mentioned.len()
                 ));
                 for i in o.reviews.iter().chain(o.assigned.iter()).take(6) {
                     out.push(format!("  {}#{} {}", i.repo, i.number, i.title));

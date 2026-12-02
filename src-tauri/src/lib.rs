@@ -199,6 +199,13 @@ async fn get_releases(
 }
 
 #[tauri::command]
+async fn get_dependabot(state: State<'_, Shared>, target_id: String) -> CmdResult<Vec<github::Item>> {
+    let target = state.require_target(&target_id).map_err(err)?;
+    let gh = state.gh().await.map_err(|e| format!("{e:#}"))?;
+    gh.dependabot(&target).await.map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
 fn list_runs(state: State<'_, Shared>) -> CmdResult<Vec<Run>> {
     state.db.list_runs(100).map_err(err)
 }
@@ -402,6 +409,7 @@ pub fn run() {
             get_overview,
             owner_meta,
             get_releases,
+            get_dependabot,
             list_inbox,
             list_todos,
             add_todo,

@@ -56,13 +56,6 @@ const sections = computed(() => {
     },
     { key: "mentioned", title: "Mentions", hint: "Mentions you have not answered yet", items: o.mentioned, rank: 3 },
     { key: "assigned", title: "Assigned to you", hint: "Open issues on your plate", items: o.assigned, rank: 4 },
-    {
-      key: "dependabot",
-      title: "Dependabot",
-      hint: "Open dependency updates; green ones first",
-      items: [...o.dependabot].sort((a, b) => Number(b.checks === "SUCCESS") - Number(a.checks === "SUCCESS")),
-      rank: 7,
-    },
     ...(o.nextRelease.length
       ? [{ key: "nextRelease", title: "Next release", hint: nextRelease.value.hint, items: nextRelease.value.items, rank: 7 }]
       : []),

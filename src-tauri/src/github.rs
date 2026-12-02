@@ -92,7 +92,6 @@ pub struct Overview {
     pub assigned: Vec<Item>,
     pub mentioned: Vec<Item>,
     pub unassigned: Vec<Item>,
-    pub dependabot: Vec<Item>,
     pub views: Vec<ViewResult>,
     pub next_release: Vec<NextRelease>,
     pub errors: Option<crate::appsignal::AppErrors>,
@@ -353,7 +352,6 @@ impl Gh {
         keep(&mut o.assigned);
         keep(&mut o.mentioned);
         keep(&mut o.unassigned);
-        keep(&mut o.dependabot);
         for v in &mut o.views {
             keep(&mut v.items);
         }
@@ -362,14 +360,13 @@ impl Gh {
 
     async fn main_sections(&self, qualifier: &str) -> Result<Overview> {
         let query = format!(
-            r#"query($reviews: String!, $mine: String!, $assigned: String!, $mentioned: String!, $unassigned: String!, $dependabot: String!) {{
+            r#"query($reviews: String!, $mine: String!, $assigned: String!, $mentioned: String!, $unassigned: String!) {{
               viewer {{ login }}
               reviews: search(type: ISSUE, query: $reviews, first: 50) {{ nodes {{ {f} }} }}
               mine: search(type: ISSUE, query: $mine, first: 50) {{ nodes {{ {f} }} }}
               assigned: search(type: ISSUE, query: $assigned, first: 50) {{ nodes {{ {f} }} }}
               mentioned: search(type: ISSUE, query: $mentioned, first: 30) {{ nodes {{ {f} {m} }} }}
               unassigned: search(type: ISSUE, query: $unassigned, first: 30) {{ nodes {{ {f} }} }}
-              dependabot: search(type: ISSUE, query: $dependabot, first: 50) {{ nodes {{ {f} }} }}
             }}"#,
             f = ITEM_FIELDS,
             m = MENTION_FIELDS
@@ -384,12 +381,11 @@ impl Gh {
                     "assigned": q("is:open is:issue assignee:@me"),
                     "mentioned": q("is:open mentions:@me -assignee:@me -author:@me"),
                     "unassigned": q("is:open is:issue no:assignee"),
-                    "dependabot": q("is:open is:pr author:app/dependabot"),
                 }),
             )
             .await?;
         let login = s(&data, "/viewer/login");
-        // Dependency bumps get their own section, even when they request your review.
+        // Dependency bumps have their own page, even when they request your review.
         let not_dependabot = |i: &Item| i.author != "dependabot";
         let reviews: Vec<Item> = parse_search(&data["reviews"])
             .into_iter()
@@ -411,7 +407,6 @@ impl Gh {
             assigned: parse_search(&data["assigned"]),
             mentioned,
             unassigned: parse_search(&data["unassigned"]),
-            dependabot: parse_search(&data["dependabot"]),
             views: Vec::new(),
             next_release: Vec::new(),
             errors: None,
@@ -693,6 +688,24 @@ impl Gh {
 
     /// Releases, deployments and deploy workflow runs for a sector's repos.
     /// Org sectors only list repos that release or deploy at all.
+    /// Open Dependabot PRs in the sector, passing ones first.
+    pub async fn dependabot(&self, target: &crate::config::Target) -> Result<Vec<Item>> {
+        let query = format!(
+            "query($q: String!) {{ search(type: ISSUE, query: $q, first: 100) {{ nodes {{ {ITEM_FIELDS} }} }} }}"
+        );
+        let q = format!(
+            "is:open is:pr author:app/dependabot {} archived:false sort:updated-desc",
+            target.search_qualifier()
+        );
+        let data = self.graphql(&query, json!({ "q": q })).await?;
+        let mut items: Vec<Item> = parse_search(&data["search"])
+            .into_iter()
+            .filter(|i| target.covers(&i.repo))
+            .collect();
+        items.sort_by_key(|i| (i.repo.clone(), i.checks.as_deref() != Some("SUCCESS")));
+        Ok(items)
+    }
+
     pub async fn releases(&self, target: &crate::config::Target) -> Result<Vec<RepoReleases>> {
         let repos: Vec<(String, String)> = self
             .sector_repos(target)

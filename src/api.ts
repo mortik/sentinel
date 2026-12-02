@@ -62,6 +62,7 @@ export interface Config {
   commentSignature: string;
   theme: string;
   terminal: string;
+  dependabotCommand: string;
   telegram: TelegramConfig;
   targets: Target[];
   inputs: Input[];
@@ -219,7 +220,6 @@ export interface Overview {
   assigned: Item[];
   mentioned: Item[];
   unassigned: Item[];
-  dependabot: Item[];
   views: ViewResult[];
   nextRelease: NextRelease[];
   errors: AppErrors | null;
@@ -314,6 +314,7 @@ export const api = {
   setTheme: (theme: string) => invoke<void>("set_theme", { theme }),
   getViewer: () => invoke<string>("get_viewer"),
   getOverview: (targetId: string) => invoke<Overview>("get_overview", { targetId }),
+  getDependabot: (targetId: string) => invoke<Item[]>("get_dependabot", { targetId }),
   getReleases: (targetId: string) => invoke<RepoReleases[]>("get_releases", { targetId }),
   ownerMeta: (owner: string) => invoke<OwnerMeta>("owner_meta", { owner }),
   listRuns: () => invoke<Run[]>("list_runs"),

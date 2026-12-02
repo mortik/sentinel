@@ -346,6 +346,14 @@ async function save() {
         usual. Warp opens through a launch configuration Sentinel rewrites each time (<code>sentinel.yaml</code>). A custom command gets
         <code>{dir}</code>, <code>{command}</code> and <code>{title}</code>, already quoted for the shell.
       </p>
+      <label>
+        Dependabot command
+        <input v-model="draft.dependabotCommand" placeholder="/deps" />
+      </label>
+      <p class="muted small">
+        What <em>Run /deps</em> on the Dependabot page sends Claude for a repo's update queue, e.g. a skill such as
+        <code>/deps</code>.
+      </p>
     </section>
 
     <section class="card panel">
