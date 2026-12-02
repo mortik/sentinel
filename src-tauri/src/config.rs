@@ -10,6 +10,9 @@ pub struct Config {
     pub poll_interval_secs: u64,
     pub comment_signature: String,
     pub theme: String,
+    /// How "Open in terminal" starts claude: a command with `{dir}`,
+    /// `{command}` and `{title}`, or empty for the system terminal.
+    pub terminal: String,
     pub telegram: TelegramConfig,
     pub targets: Vec<Target>,
     pub inputs: Vec<Input>,
@@ -23,6 +26,7 @@ impl Default for Config {
             poll_interval_secs: 60,
             comment_signature: "🤖".into(),
             theme: "holo".into(),
+            terminal: String::new(),
             telegram: TelegramConfig::default(),
             targets: Vec::new(),
             inputs: Vec::new(),

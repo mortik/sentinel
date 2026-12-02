@@ -38,7 +38,9 @@ Every run is `claude -p` in stream-json mode, started in a fresh git worktree na
 
 **Blocked tools.** A tool call the run wasn't allowed to make is listed on the run. *Allow & continue* adds the suggested rule (e.g. `Bash(git push *)`) to the sector and resumes the session. GitHub and Telegram replies list the blocked calls too.
 
-Follow-ups resume the same Claude session in the same worktree.
+Follow-ups resume the same Claude session in the same worktree and continue the same run.
+
+**Open in terminal** continues a run's session interactively (`claude --resume`) in its worktree, with the sector's Claude account and model, so Claude asks for permissions as usual. It opens the system terminal (Terminal.app, `x-terminal-emulator`, `cmd`), an Orca tab, or a custom command with `{dir}`, `{command}` and `{title}` (Settings → General).
 
 ### One Claude account per target
 

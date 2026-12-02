@@ -61,6 +61,7 @@ export interface Config {
   pollIntervalSecs: number;
   commentSignature: string;
   theme: string;
+  terminal: string;
   telegram: TelegramConfig;
   targets: Target[];
   inputs: Input[];
@@ -333,12 +334,15 @@ export const api = {
   replyRun: (id: string, prompt: string) => invoke<Run>("reply_run", { id, prompt }),
   allowAndContinue: (id: string, rules: string[]) => invoke<Run>("allow_and_continue", { id, rules }),
   stopRun: (id: string) => invoke<boolean>("stop_run", { id }),
+  openTerminal: (id: string) => invoke<void>("open_terminal", { id }),
   removeWorktree: (id: string) => invoke<void>("remove_worktree", { id }),
   pollNow: () => invoke<void>("poll_now"),
   claudeAccount: (configDir: string | null) =>
     invoke<ClaudeAccount>("claude_account", { configDir }),
   loginCommand: (configDir: string) => invoke<string>("login_command", { configDir }),
 };
+
+export const ORCA_TERMINAL = "orca terminal create --worktree path:{dir} --title {title} --command {command} --focus";
 
 export function on<T>(event: string, handler: (payload: T) => void): Promise<UnlistenFn> {
   return listen<T>(event, (e) => handler(e.payload));

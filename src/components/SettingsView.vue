@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, reactive, ref } from "vue";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
+  ORCA_TERMINAL,
   api,
   inputPresets,
   newTarget,
@@ -33,6 +34,16 @@ const loginCmds = reactive<Record<string, string>>({});
 const newRepo = reactive<Record<string, { repo: string; path: string }>>({});
 
 const theme = ref(props.config.theme || "holo");
+
+const terminalMode = ref<"system" | "orca" | "custom">(
+  !draft.terminal.trim() ? "system" : draft.terminal === ORCA_TERMINAL ? "orca" : "custom",
+);
+
+function pickTerminal(mode: "system" | "orca" | "custom") {
+  terminalMode.value = mode;
+  if (mode === "system") draft.terminal = "";
+  if (mode === "orca") draft.terminal = ORCA_TERMINAL;
+}
 
 async function pickTheme(id: string) {
   theme.value = id;
@@ -304,6 +315,24 @@ async function save() {
           <input v-model="draft.commentSignature" />
         </label>
       </div>
+      <div class="cols">
+        <label>
+          Open in terminal with
+          <select :value="terminalMode" @change="pickTerminal(($event.target as HTMLSelectElement).value as any)">
+            <option value="system">System terminal</option>
+            <option value="orca">Orca</option>
+            <option value="custom">Custom command</option>
+          </select>
+        </label>
+        <label v-if="terminalMode === 'custom'" class="wide">
+          Command
+          <input v-model="draft.terminal" placeholder="e.g. open -na Ghostty --args --working-directory={dir} -e {command}" />
+        </label>
+      </div>
+      <p class="muted small">
+        "Open in terminal" continues a run's Claude session interactively in its worktree, where Claude can ask for permissions as
+        usual. A custom command gets <code>{dir}</code>, <code>{command}</code> and <code>{title}</code>, already quoted for the shell.
+      </p>
     </section>
 
     <section class="card panel">

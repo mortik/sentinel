@@ -140,9 +140,14 @@ onUnmounted(() => unlisten?.());
         <button v-if="run.number" @click="openUrl(`https://github.com/${run.repo}/issues/${run.number}`)">GitHub</button>
         <button v-if="run.source.kind === 'githubComment'" @click="openUrl((run.source as any).commentUrl)">Comment</button>
         <button v-if="active" class="danger" :disabled="busy" @click="act(() => api.stopRun(run!.id))">Stop</button>
-        <button v-else-if="run.worktree" :disabled="busy" title="git worktree remove --force" @click="act(() => api.removeWorktree(run!.id))">
-          Remove worktree
-        </button>
+        <template v-else-if="run.worktree">
+          <button :disabled="busy" title="Continue this session interactively in a terminal" @click="act(() => api.openTerminal(run!.id))">
+            Open in terminal
+          </button>
+          <button :disabled="busy" title="git worktree remove --force" @click="act(() => api.removeWorktree(run!.id))">
+            Remove worktree
+          </button>
+        </template>
       </header>
 
       <div class="request panel"><div class="hud-label">// Directive</div>{{ run.prompt }}</div>
@@ -165,6 +170,7 @@ onUnmounted(() => unlisten?.());
         <div class="row">
           <span class="muted small">Checked rules are added to {{ targetLabel(run.targetId) }}'s allowed tools; the session then continues.</span>
           <span class="spacer" />
+          <button v-if="run.worktree" :disabled="busy" @click="act(() => api.openTerminal(run!.id))">Open in terminal</button>
           <button class="primary" :disabled="busy || !run.sessionId" @click="allowAndContinue">Allow &amp; continue</button>
         </div>
       </div>

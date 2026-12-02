@@ -7,6 +7,7 @@ mod poller;
 mod runner;
 mod state;
 mod telegram;
+mod terminal;
 
 use config::Config;
 use db::{InboxItem, Run, RunEvent, Source, Todo};
@@ -280,6 +281,24 @@ async fn allow_and_continue(
         .map_err(|e| format!("{e:#}"))
 }
 
+/// Continues the run's session interactively in a terminal, in its worktree.
+#[tauri::command]
+async fn open_terminal(state: State<'_, Shared>, id: String) -> CmdResult<()> {
+    let run = state.db.get_run(&id).map_err(err)?.ok_or("unknown run")?;
+    let target = state.require_target(&run.target_id).map_err(err)?;
+    let dir = run
+        .worktree
+        .as_deref()
+        .map(std::path::PathBuf::from)
+        .filter(|d| d.exists())
+        .ok_or("the run's worktree is gone")?;
+    let cfg = state.config();
+    let command = terminal::claude_command(&cfg.claude_bin, &target, &run);
+    terminal::open(&cfg.terminal, &dir, &command, &terminal::title(&run))
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
 #[tauri::command]
 async fn stop_run(state: State<'_, Shared>, id: String) -> CmdResult<bool> {
     Ok(runner::stop(state.inner(), &id).await)
@@ -384,6 +403,7 @@ pub fn run() {
             reply_run,
             allow_and_continue,
             stop_run,
+            open_terminal,
             remove_worktree,
             poll_now,
             claude_account,
