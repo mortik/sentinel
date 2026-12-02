@@ -84,7 +84,9 @@ function investigate(incident: ErrorIncident) {
   asking.value.prompt = [
     `Investigate AppSignal incident #${incident.number}: ${incident.name}${incident.message ? ` — ${incident.message}` : ""}.`,
     incident.action ? `It happens in ${incident.action} (${incident.namespace ?? "unknown namespace"}).` : "",
-    `It occurred ${incident.inDeploy} times since the current deploy${incident.new ? ", which introduced it" : ""}.`,
+    overview.value?.errors?.deploy
+      ? `It occurred ${incident.inDeploy} times since the current deploy${incident.new ? ", which introduced it" : ""}.`
+      : `It is open and occurred ${incident.total} times.`,
     incident.url ? `AppSignal: ${incident.url}` : "",
     "Find the cause in the code and propose a fix; open a draft PR if the fix is clear.",
   ]
@@ -193,18 +195,22 @@ onUnmounted(() => unlisten?.());
     <div class="grid">
       <section v-if="overview?.errors || overview?.errorsError" class="card panel">
         <header class="row card-head">
-          <h2>Errors this release</h2>
+          <h2>{{ overview.errors?.deploy ? "Errors this release" : "Open errors" }}</h2>
           <span class="count" :class="{ zero: !overview.errors?.incidents.length }">
             [{{ String(overview.errors?.incidents.length ?? 0).padStart(2, "0") }}]
           </span>
           <span class="spacer" />
-          <span v-if="overview.errors" class="muted small hint">
-            deploy {{ overview.errors.shortRevision }} · T-{{ timeAgo(overview.errors.deployedAt) }}
+          <span v-if="overview.errors?.deploy" class="muted small hint">
+            deploy {{ overview.errors.deploy.shortRevision }} · T-{{ timeAgo(overview.errors.deploy.deployedAt) }}
+          </span>
+          <span v-else-if="overview.errors && target.appsignalScope !== 'open'" class="muted small hint">
+            no deploys reported to AppSignal
           </span>
         </header>
         <p v-if="overview.errorsError" class="error view-error">{{ overview.errorsError }}</p>
         <p v-else-if="!overview.errors?.incidents.length" class="none hud-label">
-          // No errors since deploy {{ overview.errors?.shortRevision }}
+          <template v-if="overview.errors?.deploy">// No errors since deploy {{ overview.errors.deploy.shortRevision }}</template>
+          <template v-else>// No open errors</template>
         </p>
         <ul v-else>
           <li v-for="e in overview.errors!.incidents" :key="e.number" class="item">
@@ -214,7 +220,11 @@ onUnmounted(() => unlisten?.());
                 {{ e.name }}<span v-if="e.message" class="muted err-message"> · {{ e.message }}</span>
               </div>
               <div class="meta muted">
-                <span class="mono">#{{ e.number }}</span> · {{ e.inDeploy }}× this deploy · {{ e.total }} total
+                <span class="mono">#{{ e.number }}</span> ·
+                <template v-if="overview.errors?.deploy">{{ e.inDeploy }}× this deploy · {{ e.total }} total</template>
+                <template v-else>
+                  {{ e.total }}×<template v-if="e.lastOccurredAt"> · last T-{{ timeAgo(e.lastOccurredAt) }}</template>
+                </template>
                 <template v-if="e.action"> · {{ e.action }}</template>
                 <span v-if="e.new" class="badge bad">new</span>
                 <span v-if="e.state === 'WIP'" class="badge warn">in progress</span>

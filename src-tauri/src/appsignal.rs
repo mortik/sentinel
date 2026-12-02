@@ -1,20 +1,26 @@
-use crate::config::FeedConfig;
+use crate::config::{ErrorScope, FeedConfig};
 use crate::inputs::feed::{fill, percent_encode, render, substitutions, with_token};
 use anyhow::{Context, Result, anyhow, bail};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::time::Duration;
 
-/// Errors that occurred since the latest deploy, which is the current release
-/// when each release notifies AppSignal of its deploy.
+/// The errors a sector's dashboard shows: those of the current deploy, or every
+/// open incident when the sector asks for that or the app has no deploys.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ReleaseErrors {
+pub struct AppErrors {
+    pub deploy: Option<Deploy>,
+    pub incidents: Vec<ErrorIncident>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Deploy {
     pub revision: String,
     pub short_revision: String,
     pub deployed_at: String,
     pub exception_count: i64,
-    pub incidents: Vec<ErrorIncident>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -24,7 +30,7 @@ pub struct ErrorIncident {
     pub name: String,
     pub message: Option<String>,
     pub state: String,
-    /// Occurrences in the current deploy.
+    /// Occurrences in the current deploy; 0 when listing open incidents.
     pub in_deploy: i64,
     pub total: i64,
     /// First seen in the current deploy.
@@ -37,6 +43,14 @@ pub struct ErrorIncident {
 
 const MARKER_QUERY: &str = r#"query($appId: String!) {
   app(id: $appId) { deployMarkers(limit: 1) { id revision shortRevision createdAt exceptionCount } }
+}"#;
+
+const OPEN_QUERY: &str = r#"query($appId: String!) {
+  app(id: $appId) {
+    exceptionIncidents(state: OPEN, limit: 50) {
+      number exceptionName exceptionMessage state count lastOccurredAt namespace actionNames
+    }
+  }
 }"#;
 
 const INCIDENTS_QUERY: &str = r#"query($appId: String!, $marker: String!) {
@@ -136,71 +150,102 @@ async fn query(feed: &FeedConfig, query: &str, variables: Value) -> Result<Value
         .ok_or_else(|| anyhow!("AppSignal ({status}) returned no data"))
 }
 
+fn incident(i: &Value, link: &str, in_deploy: i64, new: bool) -> ErrorIncident {
+    ErrorIncident {
+        number: i["number"].as_i64().unwrap_or(0),
+        name: str_at(i, "/exceptionName").unwrap_or_else(|| "Error".into()),
+        message: str_at(i, "/exceptionMessage").filter(|m| !m.is_empty()),
+        state: str_at(i, "/state").unwrap_or_default(),
+        in_deploy,
+        total: i["count"].as_i64().unwrap_or(0),
+        new,
+        last_occurred_at: str_at(i, "/lastOccurredAt"),
+        namespace: str_at(i, "/namespace"),
+        action: i
+            .pointer("/actionNames/0")
+            .and_then(Value::as_str)
+            .map(String::from),
+        url: (!link.is_empty()).then(|| render(link, i)),
+    }
+}
+
+fn incidents_of(data: &Value) -> impl Iterator<Item = &Value> {
+    data.pointer("/app/exceptionIncidents")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+}
+
 /// Uses an AppSignal feed input's token, its `appId` parameter and its link
 /// template, so the credentials live in one place.
-pub async fn release_errors(feed: &FeedConfig) -> Result<Option<ReleaseErrors>> {
+pub async fn app_errors(feed: &FeedConfig, scope: ErrorScope) -> Result<AppErrors> {
     let app_id = feed
         .params
         .iter()
         .find(|p| p.name.trim() == "appId")
         .map(|p| p.value.trim().to_string())
         .filter(|v| !v.is_empty())
-        .ok_or_else(|| anyhow!("the AppSignal input has no appId parameter"))?;
+        .ok_or_else(|| anyhow!("the AppSignal input has no app picked"))?;
+    let params: Vec<(String, String)> = substitutions(feed).into_iter().skip(1).collect();
+    let link = fill(feed.url_template.trim(), &params, percent_encode);
 
-    let data = query(feed, MARKER_QUERY, json!({ "appId": app_id })).await?;
+    if scope == ErrorScope::Deploy {
+        let data = query(feed, MARKER_QUERY, json!({ "appId": app_id })).await?;
+        if data["app"].is_null() {
+            bail!("AppSignal has no app with that appId for this token");
+        }
+        if let Some(marker) = data
+            .pointer("/app/deployMarkers/0")
+            .filter(|m| !m.is_null())
+        {
+            return deploy_errors(feed, &app_id, marker, &link).await;
+        }
+    }
+
+    let data = query(feed, OPEN_QUERY, json!({ "appId": app_id })).await?;
     if data["app"].is_null() {
         bail!("AppSignal has no app with that appId for this token");
     }
-    let Some(marker) = data
-        .pointer("/app/deployMarkers/0")
-        .filter(|m| !m.is_null())
-    else {
-        return Ok(None);
-    };
-    let marker_id = str_at(marker, "/id").unwrap_or_default();
+    let mut incidents: Vec<ErrorIncident> = incidents_of(&data)
+        .map(|i| incident(i, &link, 0, false))
+        .collect();
+    incidents.sort_by(|a, b| b.last_occurred_at.cmp(&a.last_occurred_at));
+    Ok(AppErrors {
+        deploy: None,
+        incidents,
+    })
+}
 
+async fn deploy_errors(
+    feed: &FeedConfig,
+    app_id: &str,
+    marker: &Value,
+    link: &str,
+) -> Result<AppErrors> {
+    let marker_id = str_at(marker, "/id").unwrap_or_default();
     let data = query(
         feed,
         INCIDENTS_QUERY,
         json!({ "appId": app_id, "marker": marker_id }),
     )
     .await?;
-    let params: Vec<(String, String)> = substitutions(feed).into_iter().skip(1).collect();
-    let link = fill(feed.url_template.trim(), &params, percent_encode);
-
-    let mut incidents: Vec<ErrorIncident> = data
-        .pointer("/app/exceptionIncidents")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
+    let mut incidents: Vec<ErrorIncident> = incidents_of(&data)
         .filter_map(|i| {
             let in_deploy = i["perMarkerCount"].as_i64().unwrap_or(0);
-            (in_deploy > 0).then(|| ErrorIncident {
-                number: i["number"].as_i64().unwrap_or(0),
-                name: str_at(i, "/exceptionName").unwrap_or_else(|| "Error".into()),
-                message: str_at(i, "/exceptionMessage").filter(|m| !m.is_empty()),
-                state: str_at(i, "/state").unwrap_or_default(),
-                in_deploy,
-                total: i["count"].as_i64().unwrap_or(0),
-                new: str_at(i, "/firstMarker/id").as_deref() == Some(marker_id.as_str()),
-                last_occurred_at: str_at(i, "/lastOccurredAt"),
-                namespace: str_at(i, "/namespace"),
-                action: i
-                    .pointer("/actionNames/0")
-                    .and_then(Value::as_str)
-                    .map(String::from),
-                url: (!link.is_empty()).then(|| render(&link, i)),
-            })
+            let new = str_at(i, "/firstMarker/id").as_deref() == Some(marker_id.as_str());
+            (in_deploy > 0).then(|| incident(i, link, in_deploy, new))
         })
         .collect();
     // New errors first, then the busiest.
     incidents.sort_by(|a, b| b.new.cmp(&a.new).then(b.in_deploy.cmp(&a.in_deploy)));
 
-    Ok(Some(ReleaseErrors {
-        revision: str_at(marker, "/revision").unwrap_or_default(),
-        short_revision: str_at(marker, "/shortRevision").unwrap_or_default(),
-        deployed_at: str_at(marker, "/createdAt").unwrap_or_default(),
-        exception_count: marker["exceptionCount"].as_i64().unwrap_or(0),
+    Ok(AppErrors {
+        deploy: Some(Deploy {
+            revision: str_at(marker, "/revision").unwrap_or_default(),
+            short_revision: str_at(marker, "/shortRevision").unwrap_or_default(),
+            deployed_at: str_at(marker, "/createdAt").unwrap_or_default(),
+            exception_count: marker["exceptionCount"].as_i64().unwrap_or(0),
+        }),
         incidents,
-    }))
+    })
 }

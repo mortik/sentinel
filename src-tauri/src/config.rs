@@ -246,6 +246,17 @@ pub struct Target {
     /// An AppSignal feed input whose credentials show this sector's errors
     /// for the current deploy on its dashboard.
     pub appsignal_input_id: Option<String>,
+    pub appsignal_scope: ErrorScope,
+}
+
+/// Which AppSignal errors a sector's dashboard shows. `Deploy` needs the app
+/// to report deploys; without any it falls back to open errors.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ErrorScope {
+    #[default]
+    Deploy,
+    Open,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -336,6 +347,7 @@ impl Default for Target {
             views: Vec::new(),
             repos: Vec::new(),
             appsignal_input_id: None,
+            appsignal_scope: ErrorScope::Deploy,
         }
     }
 }

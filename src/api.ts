@@ -23,6 +23,7 @@ export interface Target {
   views: IssueView[];
   repos: string[];
   appsignalInputId: string | null;
+  appsignalScope: "deploy" | "open";
 }
 
 export interface Checkout {
@@ -219,7 +220,7 @@ export interface Overview {
   unassigned: Item[];
   views: ViewResult[];
   nextRelease: NextRelease[];
-  errors: ReleaseErrors | null;
+  errors: AppErrors | null;
   errorsError: string | null;
   fetchedAt: string;
 }
@@ -246,11 +247,15 @@ export interface AppsignalApp {
   orgName: string;
 }
 
-export interface ReleaseErrors {
+export interface Deploy {
   revision: string;
   shortRevision: string;
   deployedAt: string;
   exceptionCount: number;
+}
+
+export interface AppErrors {
+  deploy: Deploy | null;
   incidents: ErrorIncident[];
 }
 
@@ -356,6 +361,7 @@ export function newTarget(): Target {
     views: [],
     repos: [],
     appsignalInputId: null,
+    appsignalScope: "deploy",
   };
 }
 

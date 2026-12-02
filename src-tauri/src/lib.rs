@@ -64,13 +64,13 @@ async fn get_overview(state: State<'_, Shared>, target_id: String) -> CmdResult<
     });
     let (overview, errors) = tokio::join!(gh.overview(&target), async {
         match &feed {
-            Some(f) => Some(appsignal::release_errors(f).await),
+            Some(f) => Some(appsignal::app_errors(f, target.appsignal_scope).await),
             None => None,
         }
     });
     let mut overview = overview.map_err(|e| format!("{e:#}"))?;
     match errors {
-        Some(Ok(errors)) => overview.errors = errors,
+        Some(Ok(errors)) => overview.errors = Some(errors),
         Some(Err(e)) => overview.errors_error = Some(format!("{e:#}")),
         None => {}
     }

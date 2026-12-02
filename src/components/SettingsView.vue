@@ -602,16 +602,26 @@ async function save() {
       </template>
 
       <h3>Errors</h3>
-      <label>
-        Errors from
-        <select v-model="t.appsignalInputId">
-          <option :value="null">None</option>
-          <option v-for="i in appsignalInputs" :key="i.id" :value="i.id">{{ i.label }}</option>
-        </select>
-      </label>
+      <div class="cols">
+        <label>
+          Errors from
+          <select v-model="t.appsignalInputId">
+            <option :value="null">None</option>
+            <option v-for="i in appsignalInputs" :key="i.id" :value="i.id">{{ i.label }}</option>
+          </select>
+        </label>
+        <label>
+          Show
+          <select v-model="t.appsignalScope" :disabled="!t.appsignalInputId">
+            <option value="deploy">Errors of the current deploy</option>
+            <option value="open">All open errors</option>
+          </select>
+        </label>
+      </div>
       <p class="muted small">
-        Shows the AppSignal errors of the current deploy on this sector's dashboard, using that input's token and app id. Add an
-        "AppSignal errors" input under Inputs first.
+        Shows this sector's AppSignal errors on its dashboard, using that input's token and app. "Current deploy" needs the app to
+        report deploys to AppSignal; without any it shows the open errors. Pick "All open errors" for projects that don't release.
+        Add an "AppSignal errors" input under Inputs first.
       </p>
 
       <h3>Claude account</h3>
