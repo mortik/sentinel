@@ -466,6 +466,41 @@ fn system_prompt(run: &Run) -> String {
     )
 }
 
+/// A new session on an issue or PR gets told where it is.
+pub fn initial_prompt(repo: &str, number: Option<i64>, request: &str) -> String {
+    match number {
+        Some(n) => format!(
+            "Context: GitHub issue/PR {repo}#{n} (https://github.com/{repo}/issues/{n}). \
+             Read it, its comments and, for a PR, its diff with the `gh` CLI before acting.\n\nRequest:\n{request}"
+        ),
+        None => request.to_string(),
+    }
+}
+
+/// Sets up a worktree as a run would and opens an interactive claude in it,
+/// without recording a run: the conversation lives in the terminal.
+pub async fn open_in_terminal(
+    state: &Shared,
+    target_id: &str,
+    repo: &str,
+    number: Option<i64>,
+    prompt: &str,
+) -> Result<PathBuf> {
+    let target = state.require_target(target_id)?;
+    let token = state.gh_token().await?;
+    let mut run = db::new_run(&target.id, repo, number, prompt, Source::Dashboard);
+    let dir = prepare_worktree(state, &target, &mut run, &token).await?;
+    let prompt = if prompt.trim().is_empty() && number.is_none() {
+        None
+    } else {
+        Some(initial_prompt(repo, number, prompt.trim()))
+    };
+    let cfg = state.config();
+    let command = crate::terminal::claude_command(&cfg.claude_bin, &target, &run, prompt.as_deref());
+    crate::terminal::open(&cfg.terminal, &dir, &command, &crate::terminal::title(&run)).await?;
+    Ok(dir)
+}
+
 async fn execute(
     state: &Shared,
     target: &Target,
@@ -482,13 +517,9 @@ async fn execute(
     state.emit("run-updated", run.clone());
 
     let request = follow_up.unwrap_or_else(|| run.prompt.clone());
-    let prompt = match (run.number, &resume) {
-        (Some(n), None) => format!(
-            "Context: GitHub issue/PR {repo}#{n} (https://github.com/{repo}/issues/{n}). \
-             Read it, its comments and, for a PR, its diff with the `gh` CLI before acting.\n\nRequest:\n{request}",
-            repo = run.repo,
-        ),
-        _ => request,
+    let prompt = match resume {
+        None => initial_prompt(&run.repo, run.number, &request),
+        Some(_) => request,
     };
     let earlier_cost = run.cost_usd.unwrap_or(0.0);
 

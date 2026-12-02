@@ -293,9 +293,24 @@ async fn open_terminal(state: State<'_, Shared>, id: String) -> CmdResult<()> {
         .filter(|d| d.exists())
         .ok_or("the run's worktree is gone")?;
     let cfg = state.config();
-    let command = terminal::claude_command(&cfg.claude_bin, &target, &run);
+    let command = terminal::claude_command(&cfg.claude_bin, &target, &run, None);
     terminal::open(&cfg.terminal, &dir, &command, &terminal::title(&run))
         .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+/// Starts a conversation straight in a terminal, in a fresh worktree.
+#[tauri::command]
+async fn start_terminal(
+    state: State<'_, Shared>,
+    target_id: String,
+    repo: String,
+    number: Option<i64>,
+    prompt: String,
+) -> CmdResult<String> {
+    runner::open_in_terminal(state.inner(), &target_id, &repo, number, &prompt)
+        .await
+        .map(|dir| dir.to_string_lossy().to_string())
         .map_err(|e| format!("{e:#}"))
 }
 
@@ -404,6 +419,7 @@ pub fn run() {
             allow_and_continue,
             stop_run,
             open_terminal,
+            start_terminal,
             remove_worktree,
             poll_now,
             claude_account,

@@ -133,6 +133,21 @@ async function start() {
   }
 }
 
+async function startInTerminal() {
+  if (!asking.value || starting.value || !asking.value.repo.includes("/")) return;
+  starting.value = true;
+  startError.value = null;
+  try {
+    const { item, repo, prompt } = asking.value;
+    await api.startTerminal(props.target.id, repo, item?.number ?? null, prompt.trim());
+    asking.value = null;
+  } catch (e) {
+    startError.value = String(e);
+  } finally {
+    starting.value = false;
+  }
+}
+
 function checkoutOf(repo: string): string | null {
   const key = Object.keys(props.target.repoPaths).find((k) => k.toLowerCase() === repo.toLowerCase());
   return key ? props.target.repoPaths[key].path : null;
@@ -207,6 +222,13 @@ onUnmounted(() => unlisten?.());
           {{ checkoutOf(asking.repo) ? `worktree of ${checkoutOf(asking.repo)}` : "no checkout configured, Sentinel clones it" }}
         </span>
         <span class="spacer" />
+        <button
+          :disabled="starting || !asking.repo.includes('/')"
+          title="Open an interactive claude in a new worktree, in your terminal. Nothing is recorded under Runs."
+          @click="startInTerminal"
+        >
+          Start in terminal
+        </button>
         <button class="primary" :disabled="starting || !asking.prompt.trim() || !asking.repo.includes('/')" @click="start">
           {{ starting ? "Starting…" : "Start run" }}
         </button>

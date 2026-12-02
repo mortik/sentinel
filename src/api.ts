@@ -335,6 +335,8 @@ export const api = {
   allowAndContinue: (id: string, rules: string[]) => invoke<Run>("allow_and_continue", { id, rules }),
   stopRun: (id: string) => invoke<boolean>("stop_run", { id }),
   openTerminal: (id: string) => invoke<void>("open_terminal", { id }),
+  startTerminal: (targetId: string, repo: string, number: number | null, prompt: string) =>
+    invoke<string>("start_terminal", { targetId, repo, number, prompt }),
   removeWorktree: (id: string) => invoke<void>("remove_worktree", { id }),
   pollNow: () => invoke<void>("poll_now"),
   claudeAccount: (configDir: string | null) =>

@@ -5,18 +5,19 @@ use std::path::Path;
 use tokio::process::Command;
 
 #[cfg(not(windows))]
-fn quote(s: &str) -> String {
+pub fn quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', r"'\''"))
 }
 
 #[cfg(windows)]
-fn quote(s: &str) -> String {
+pub fn quote(s: &str) -> String {
     format!("\"{}\"", s.replace('"', "\"\""))
 }
 
-/// The interactive `claude` that picks up the run's session: same config
-/// directory (sessions are stored there) and same model.
-pub fn claude_command(claude_bin: &str, target: &Target, run: &Run) -> String {
+/// The interactive `claude` for a run: it resumes the run's session, if any,
+/// with the same config directory (sessions are stored there) and model, and
+/// starts on `prompt` when given.
+pub fn claude_command(claude_bin: &str, target: &Target, run: &Run, prompt: Option<&str>) -> String {
     let mut parts = Vec::new();
     if let Some(dir) = target.claude_dir() {
         let dir = quote(&dir.to_string_lossy());
@@ -33,6 +34,9 @@ pub fn claude_command(claude_bin: &str, target: &Target, run: &Run) -> String {
     if let Some(model) = target.model.as_deref().filter(|m| !m.is_empty()) {
         parts.push("--model".into());
         parts.push(quote(model));
+    }
+    if let Some(prompt) = prompt.filter(|p| !p.trim().is_empty()) {
+        parts.push(quote(prompt));
     }
     parts.join(" ")
 }
@@ -134,7 +138,7 @@ mod tests {
         let mut run = crate::db::new_run(&target.id, "acme/app", Some(7), "x", crate::db::Source::Dashboard);
         run.session_id = Some("abc".into());
         assert_eq!(
-            claude_command("claude", &target, &run),
+            claude_command("claude", &target, &run, None),
             "CLAUDE_CONFIG_DIR='/tmp/claude-work' 'claude' --resume 'abc' --model 'opus'"
         );
         assert_eq!(title(&run), "app#7");
