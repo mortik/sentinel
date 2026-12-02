@@ -92,6 +92,7 @@ pub struct Overview {
     pub assigned: Vec<Item>,
     pub mentioned: Vec<Item>,
     pub unassigned: Vec<Item>,
+    pub dependabot: Vec<Item>,
     pub views: Vec<ViewResult>,
     pub next_release: Vec<NextRelease>,
     pub errors: Option<crate::appsignal::AppErrors>,
@@ -352,6 +353,7 @@ impl Gh {
         keep(&mut o.assigned);
         keep(&mut o.mentioned);
         keep(&mut o.unassigned);
+        keep(&mut o.dependabot);
         for v in &mut o.views {
             keep(&mut v.items);
         }
@@ -360,13 +362,14 @@ impl Gh {
 
     async fn main_sections(&self, qualifier: &str) -> Result<Overview> {
         let query = format!(
-            r#"query($reviews: String!, $mine: String!, $assigned: String!, $mentioned: String!, $unassigned: String!) {{
+            r#"query($reviews: String!, $mine: String!, $assigned: String!, $mentioned: String!, $unassigned: String!, $dependabot: String!) {{
               viewer {{ login }}
               reviews: search(type: ISSUE, query: $reviews, first: 50) {{ nodes {{ {f} }} }}
               mine: search(type: ISSUE, query: $mine, first: 50) {{ nodes {{ {f} }} }}
               assigned: search(type: ISSUE, query: $assigned, first: 50) {{ nodes {{ {f} }} }}
               mentioned: search(type: ISSUE, query: $mentioned, first: 30) {{ nodes {{ {f} {m} }} }}
               unassigned: search(type: ISSUE, query: $unassigned, first: 30) {{ nodes {{ {f} }} }}
+              dependabot: search(type: ISSUE, query: $dependabot, first: 50) {{ nodes {{ {f} }} }}
             }}"#,
             f = ITEM_FIELDS,
             m = MENTION_FIELDS
@@ -381,11 +384,17 @@ impl Gh {
                     "assigned": q("is:open is:issue assignee:@me"),
                     "mentioned": q("is:open mentions:@me -assignee:@me -author:@me"),
                     "unassigned": q("is:open is:issue no:assignee"),
+                    "dependabot": q("is:open is:pr author:app/dependabot"),
                 }),
             )
             .await?;
         let login = s(&data, "/viewer/login");
-        let reviews = parse_search(&data["reviews"]);
+        // Dependency bumps get their own section, even when they request your review.
+        let not_dependabot = |i: &Item| i.author != "dependabot";
+        let reviews: Vec<Item> = parse_search(&data["reviews"])
+            .into_iter()
+            .filter(not_dependabot)
+            .collect();
         let mentioned = data
             .pointer("/mentioned/nodes")
             .and_then(Value::as_array)
@@ -393,6 +402,7 @@ impl Gh {
             .flatten()
             .filter(|n| mention_still_open(n, &login))
             .filter_map(parse_item)
+            .filter(not_dependabot)
             .filter(|i| !reviews.iter().any(|r| r.url == i.url))
             .collect();
         Ok(Overview {
@@ -401,6 +411,7 @@ impl Gh {
             assigned: parse_search(&data["assigned"]),
             mentioned,
             unassigned: parse_search(&data["unassigned"]),
+            dependabot: parse_search(&data["dependabot"]),
             views: Vec::new(),
             next_release: Vec::new(),
             errors: None,

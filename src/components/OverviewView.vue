@@ -56,6 +56,13 @@ const sections = computed(() => {
     },
     { key: "mentioned", title: "Mentions", hint: "Mentions you have not answered yet", items: o.mentioned, rank: 3 },
     { key: "assigned", title: "Assigned to you", hint: "Open issues on your plate", items: o.assigned, rank: 4 },
+    {
+      key: "dependabot",
+      title: "Dependabot",
+      hint: "Open dependency updates; green ones first",
+      items: [...o.dependabot].sort((a, b) => Number(b.checks === "SUCCESS") - Number(a.checks === "SUCCESS")),
+      rank: 7,
+    },
     ...(o.nextRelease.length
       ? [{ key: "nextRelease", title: "Next release", hint: nextRelease.value.hint, items: nextRelease.value.items, rank: 7 }]
       : []),
@@ -71,6 +78,11 @@ const sections = computed(() => {
 const presets = computed(() => {
   const item = asking.value?.item;
   if (!item) return ["Summarise what is going on in this repository right now."];
+  if (item.kind === "pr" && item.author === "dependabot")
+    return [
+      "Check this dependency update: read the changelog for breaking changes, check how we use the package, and say whether it is safe to merge.",
+      "Fix what breaks with this dependency update and push the fix to its branch.",
+    ];
   if (item.kind === "pr")
     return [
       "Review this pull request. Point out bugs and risky changes, with file:line references.",

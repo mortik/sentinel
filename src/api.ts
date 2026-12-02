@@ -219,6 +219,7 @@ export interface Overview {
   assigned: Item[];
   mentioned: Item[];
   unassigned: Item[];
+  dependabot: Item[];
   views: ViewResult[];
   nextRelease: NextRelease[];
   errors: AppErrors | null;

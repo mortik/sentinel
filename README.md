@@ -11,8 +11,9 @@ For each target (an org such as `fleetyards`, or a repo such as `fleetyards/flee
 - **Your pull requests** — with CI and review state
 - **Mentions** — open items mentioning you that are not yours, until you comment or review after the latest mention (bots and items already in review requests are left out)
 - **Unassigned issues** — open issues nobody has picked up
+- **Dependabot** — open dependency update PRs, passing ones first; they stay out of *Review requested* and *Mentions*
 
-Cards are ordered by how soon they need you: errors, review requests, your PRs with failing checks or changes requested (failing ones first), mentions, assigned issues, then todos, the next release and the issue lists. Empty cards move to the end.
+Cards are ordered by how soon they need you: errors, review requests, your PRs with failing checks or changes requested (failing ones first), mentions, assigned issues, then todos, Dependabot, the next release and the issue lists. Empty cards move to the end.
 
 Instead of the generic unassigned list, a target can define **open issue views**. Each view filters by:
 
