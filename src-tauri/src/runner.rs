@@ -457,10 +457,54 @@ async fn managed_checkout(
     Ok(base)
 }
 
+fn repo_base(state: &Shared, target: &Target, repo: &str) -> PathBuf {
+    let checkout = target.checkout(repo).unwrap_or_default();
+    if checkout.path.trim().is_empty() {
+        managed_path(state, repo)
+    } else {
+        checkout.path_buf()
+    }
+}
+
+/// Lets go of a finished run's worktree when its folder no longer exists, so
+/// the run stops offering to remove it. Returns whether it was gone.
+pub async fn forget_missing_worktree(state: &Shared, run: &Run) -> bool {
+    let Some(wt) = run.worktree.as_deref() else {
+        return false;
+    };
+    if Path::new(wt).exists() || matches!(run.status.as_str(), "running" | "queued") {
+        return false;
+    }
+    if is_own_worktree(Path::new(wt))
+        && let Some(target) = state.target(&run.target_id)
+    {
+        let _ = git(
+            &repo_base(state, &target, &run.repo),
+            &["worktree", "prune"],
+        )
+        .await;
+    }
+    log(
+        state,
+        &run.id,
+        "system",
+        &format!("Worktree {wt} is already gone"),
+    );
+    let mut run = run.clone();
+    run.worktree = None;
+    if state.db.update_run(&run).is_ok() {
+        state.emit("run-updated", run);
+    }
+    true
+}
+
 pub async fn remove_worktree(state: &Shared, run: &Run) -> Result<()> {
     let Some(wt) = run.worktree.as_deref() else {
         return Ok(());
     };
+    if forget_missing_worktree(state, run).await {
+        return Ok(());
+    }
     let target = state.require_target(&run.target_id)?;
     if Path::new(wt).starts_with(state.data_dir.join("scratch")) {
         let _ = std::fs::remove_dir_all(wt);
@@ -468,11 +512,7 @@ pub async fn remove_worktree(state: &Shared, run: &Run) -> Result<()> {
         // A borrowed worktree (the PR's own) is yours; Sentinel only lets go of it.
     } else {
         let checkout = target.checkout(&run.repo).unwrap_or_default();
-        let base = if checkout.path.trim().is_empty() {
-            managed_path(state, &run.repo)
-        } else {
-            checkout.path_buf()
-        };
+        let base = repo_base(state, &target, &run.repo);
         if !checkout.teardown.trim().is_empty() && Path::new(wt).exists() {
             let token = state.gh_token().await.unwrap_or_default();
             run_hook(state, &run.id, Path::new(wt), &checkout.teardown, &token).await;

@@ -215,8 +215,14 @@ async fn get_dependabot(
 }
 
 #[tauri::command]
-fn list_runs(state: State<'_, Shared>) -> CmdResult<Vec<Run>> {
-    state.db.list_runs(100).map_err(err)
+async fn list_runs(state: State<'_, Shared>) -> CmdResult<Vec<Run>> {
+    let mut runs = state.db.list_runs(100).map_err(err)?;
+    for run in &mut runs {
+        if runner::forget_missing_worktree(state.inner(), run).await {
+            run.worktree = None;
+        }
+    }
+    Ok(runs)
 }
 
 #[tauri::command]
