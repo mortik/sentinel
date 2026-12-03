@@ -201,7 +201,10 @@ onUnmounted(() => unlisten.forEach((u) => u()));
             <span v-if="i.author" class="author">{{ i.author }}</span>
             <span class="mono muted">T-{{ timeAgo(i.createdAt) }}</span>
             <span v-if="i.title === 'Mention'" class="badge info">mention</span>
-            <span v-if="i.done" class="badge ok">done</span>
+            <span v-if="i.sourceState" class="badge" :class="i.sourceDone ? 'ok' : 'info'" title="Status at the source">{{
+              i.sourceState.toLowerCase().replace(/_/g, " ")
+            }}</span>
+            <span v-if="i.done && !i.sourceDone" class="badge ok">done</span>
           </div>
           <div v-if="i.title && i.title !== 'Mention'" class="title">{{ i.title }}</div>
           <div class="body">{{ i.body }}</div>

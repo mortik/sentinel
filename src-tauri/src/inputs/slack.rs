@@ -283,6 +283,8 @@ async fn collect(
                     author: Some(author),
                     created_at: ts_to_rfc3339(ts),
                     revision: None,
+                    source_state: None,
+                    source_done: None,
                 }
                 .into_item(input),
             );
@@ -333,6 +335,8 @@ async fn collect(
                     author: Some(author),
                     created_at: ts_to_rfc3339(ts),
                     revision: None,
+                    source_state: None,
+                    source_done: None,
                 }
                 .into_item(input),
             );

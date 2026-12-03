@@ -101,6 +101,8 @@ export interface FeedSource {
   method: "GET" | "POST";
   body: string;
   revisionField: string;
+  doneField: string;
+  doneValues: string;
 }
 
 export type InputSource = SlackSource | DiscordSource | FeedSource;
@@ -129,6 +131,8 @@ export interface InboxItem {
   receivedAt: string;
   read: boolean;
   done: boolean;
+  sourceState: string | null;
+  sourceDone: boolean | null;
 }
 
 export interface Todo {
@@ -439,6 +443,8 @@ export function newFeedSource(): FeedSource {
     method: "GET",
     body: "",
     revisionField: "",
+    doneField: "",
+    doneValues: "",
   };
 }
 
@@ -475,6 +481,8 @@ export const inputPresets: { key: string; label: string; make: () => Input }[] =
         authorField: "username",
         urlField: "",
         urlTemplate: "https://admin.fleetyards.net/feedback/{id}",
+        doneField: "state",
+        doneValues: "resolved",
       }),
   },
   {

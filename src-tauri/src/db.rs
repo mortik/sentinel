@@ -62,13 +62,22 @@ pub struct InboxItem {
     pub done: bool,
     #[serde(default)]
     pub revision: Option<String>,
+    /// The source's own status, e.g. `open` or `resolved`.
+    #[serde(default)]
+    pub source_state: Option<String>,
+    /// Whether the source reports the item as finished; None when it cannot say.
+    #[serde(default)]
+    pub source_done: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stored {
     New,
-    /// Seen before, but its revision changed: updated and unread again.
+    /// Seen before, but its revision changed or the source reopened it:
+    /// updated and unread again.
     Resurfaced,
+    /// The source reports it finished: stored as read and done, silently.
+    Closed,
     Unchanged,
 }
 
@@ -98,6 +107,28 @@ pub struct RunEvent {
 
 fn now() -> String {
     chrono::Utc::now().to_rfc3339()
+}
+
+const INBOX_COLUMNS: &str = "id, input_id, kind, channel, title, body, url, author, created_at, received_at, read, done, revision, source_state, source_done";
+
+fn inbox_row(r: &rusqlite::Row) -> rusqlite::Result<InboxItem> {
+    Ok(InboxItem {
+        id: r.get(0)?,
+        input_id: r.get(1)?,
+        kind: r.get(2)?,
+        channel: r.get(3)?,
+        title: r.get(4)?,
+        body: r.get(5)?,
+        url: r.get(6)?,
+        author: r.get(7)?,
+        created_at: r.get(8)?,
+        received_at: r.get(9)?,
+        read: r.get(10)?,
+        done: r.get(11)?,
+        revision: r.get(12)?,
+        source_state: r.get(13)?,
+        source_done: r.get(14)?,
+    })
 }
 
 impl Db {
@@ -146,6 +177,18 @@ impl Db {
             .exists([])?;
         if !has_updated_at {
             conn.execute("ALTER TABLE runs ADD COLUMN updated_at TEXT", [])?;
+        }
+        let has_source_done: bool = conn
+            .prepare("SELECT 1 FROM pragma_table_info('inbox') WHERE name = 'source_done'")?
+            .exists([])?;
+        if !has_source_done {
+            conn.execute("ALTER TABLE inbox ADD COLUMN source_done INTEGER", [])?;
+        }
+        let has_source_state: bool = conn
+            .prepare("SELECT 1 FROM pragma_table_info('inbox') WHERE name = 'source_state'")?
+            .exists([])?;
+        if !has_source_state {
+            conn.execute("ALTER TABLE inbox ADD COLUMN source_state TEXT", [])?;
         }
         // A crash or quit leaves runs marked running; their processes are gone.
         conn.execute(
@@ -372,32 +415,62 @@ pub fn new_run(
 impl Db {
     pub fn store_inbox(&self, item: &InboxItem) -> Result<Stored> {
         let conn = self.0.lock().unwrap();
-        let existing: Option<Option<String>> = conn
+        let existing: Option<(Option<String>, Option<bool>)> = conn
             .query_row(
-                "SELECT revision FROM inbox WHERE id = ?1",
+                "SELECT revision, source_done FROM inbox WHERE id = ?1",
                 [&item.id],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?;
+        let closed = item.source_done == Some(true);
+        if existing.is_some() {
+            conn.execute(
+                "UPDATE inbox SET source_state = ?2 WHERE id = ?1",
+                params![item.id, item.source_state],
+            )?;
+        }
         match existing {
             None => {
                 conn.execute(
-                    "INSERT INTO inbox (id, input_id, kind, channel, title, body, url, author, created_at, received_at, read, done, revision)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                    "INSERT INTO inbox (id, input_id, kind, channel, title, body, url, author, created_at, received_at, read, done, revision, source_done, source_state)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
                     params![
                         item.id, item.input_id, item.kind, item.channel, item.title, item.body, item.url, item.author,
-                        item.created_at, item.received_at, item.read, item.done, item.revision
+                        item.created_at, item.received_at, item.read || closed, item.done || closed, item.revision,
+                        item.source_done, item.source_state
                     ],
                 )?;
-                Ok(Stored::New)
+                Ok(if closed { Stored::Closed } else { Stored::New })
             }
-            Some(old) if item.revision.is_some() && old != item.revision => {
+            Some((old, _)) if item.revision.is_some() && old != item.revision && !closed => {
                 conn.execute(
                     "UPDATE inbox SET title = ?2, body = ?3, url = ?4, author = ?5, created_at = ?6, received_at = ?7,
-                       revision = ?8, read = 0, done = 0 WHERE id = ?1",
-                    params![item.id, item.title, item.body, item.url, item.author, item.created_at, item.received_at, item.revision],
+                       revision = ?8, source_done = ?9, read = 0, done = 0 WHERE id = ?1",
+                    params![
+                        item.id, item.title, item.body, item.url, item.author, item.created_at, item.received_at,
+                        item.revision, item.source_done
+                    ],
                 )?;
                 Ok(Stored::Resurfaced)
+            }
+            // Only a change at the source moves the item, so marking it done
+            // here sticks while the source still has it open.
+            Some((_, was)) if item.source_done.is_some() && item.source_done != was => {
+                let reopened = was == Some(true);
+                conn.execute(
+                    "UPDATE inbox SET source_done = ?2, revision = ?3,
+                       read = CASE WHEN ?4 THEN 1 WHEN ?5 THEN 0 ELSE read END,
+                       done = CASE WHEN ?4 THEN 1 WHEN ?5 THEN 0 ELSE done END
+                     WHERE id = ?1",
+                    params![item.id, item.source_done, item.revision, closed, reopened],
+                )?;
+                Ok(if closed {
+                    Stored::Closed
+                } else if reopened {
+                    Stored::Resurfaced
+                } else {
+                    Stored::Unchanged
+                })
             }
             Some(_) => Ok(Stored::Unchanged),
         }
@@ -405,27 +478,10 @@ impl Db {
 
     pub fn list_inbox(&self, include_done: bool, limit: i64) -> Result<Vec<InboxItem>> {
         let conn = self.0.lock().unwrap();
-        let mut stmt = conn.prepare(
-            "SELECT id, input_id, kind, channel, title, body, url, author, created_at, received_at, read, done, revision
-             FROM inbox WHERE (?1 OR done = 0) ORDER BY created_at DESC LIMIT ?2",
-        )?;
-        let rows = stmt.query_map(params![include_done, limit], |r| {
-            Ok(InboxItem {
-                id: r.get(0)?,
-                input_id: r.get(1)?,
-                kind: r.get(2)?,
-                channel: r.get(3)?,
-                title: r.get(4)?,
-                body: r.get(5)?,
-                url: r.get(6)?,
-                author: r.get(7)?,
-                created_at: r.get(8)?,
-                received_at: r.get(9)?,
-                read: r.get(10)?,
-                done: r.get(11)?,
-                revision: r.get(12)?,
-            })
-        })?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {INBOX_COLUMNS} FROM inbox WHERE (?1 OR done = 0) ORDER BY created_at DESC LIMIT ?2"
+        ))?;
+        let rows = stmt.query_map(params![include_done, limit], inbox_row)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
@@ -567,6 +623,69 @@ mod tests {
     }
 
     #[test]
+    fn inbox_items_follow_the_source_done_state() {
+        let path =
+            std::env::temp_dir().join(format!("sentinel-db-{}.sqlite", uuid::Uuid::new_v4()));
+        let db = Db::open(&path).unwrap();
+        let mut item = InboxItem {
+            id: "fb:1".into(),
+            input_id: "fb".into(),
+            kind: "feed".into(),
+            channel: None,
+            title: Some("Hangar".into()),
+            body: "broken".into(),
+            url: None,
+            author: None,
+            created_at: now(),
+            received_at: now(),
+            read: false,
+            done: false,
+            revision: None,
+            source_state: None,
+            source_done: None,
+        };
+        let state = |db: &Db| {
+            let all = db.list_inbox(true, 10).unwrap();
+            (all[0].read, all[0].done)
+        };
+
+        assert_eq!(db.store_inbox(&item).unwrap(), Stored::New);
+        item.source_done = Some(false);
+        assert_eq!(db.store_inbox(&item).unwrap(), Stored::Unchanged);
+        assert_eq!(state(&db), (false, false));
+
+        db.set_inbox_state(&[item.id.clone()], Some(true), Some(true))
+            .unwrap();
+        assert_eq!(db.store_inbox(&item).unwrap(), Stored::Unchanged);
+        assert_eq!(
+            state(&db),
+            (true, true),
+            "done here sticks while the source is open"
+        );
+        db.set_inbox_state(&[item.id.clone()], Some(false), Some(false))
+            .unwrap();
+
+        item.source_done = Some(true);
+        assert_eq!(db.store_inbox(&item).unwrap(), Stored::Closed);
+        assert_eq!(state(&db), (true, true));
+        assert_eq!(db.store_inbox(&item).unwrap(), Stored::Unchanged);
+
+        item.source_done = Some(false);
+        assert_eq!(db.store_inbox(&item).unwrap(), Stored::Resurfaced);
+        assert_eq!(state(&db), (false, false));
+
+        let mut fresh = item.clone();
+        fresh.id = "fb:2".into();
+        fresh.source_done = Some(true);
+        fresh.source_state = Some("resolved".into());
+        assert_eq!(db.store_inbox(&fresh).unwrap(), Stored::Closed);
+        let stored = db.list_inbox(true, 10).unwrap();
+        let state = stored.iter().find(|i| i.id == "fb:2").unwrap();
+        assert_eq!(state.source_state.as_deref(), Some("resolved"));
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
     fn inbox_items_resurface_when_their_revision_changes() {
         let path =
             std::env::temp_dir().join(format!("sentinel-db-{}.sqlite", uuid::Uuid::new_v4()));
@@ -585,6 +704,8 @@ mod tests {
             read: false,
             done: false,
             revision: Some("3".into()),
+            source_state: None,
+            source_done: None,
         };
         assert_eq!(db.store_inbox(&item).unwrap(), Stored::New);
         assert_eq!(db.store_inbox(&item).unwrap(), Stored::Unchanged);

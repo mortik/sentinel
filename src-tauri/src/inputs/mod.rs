@@ -51,6 +51,8 @@ pub struct NewItem {
     pub author: Option<String>,
     pub created_at: String,
     pub revision: Option<String>,
+    pub source_state: Option<String>,
+    pub source_done: Option<bool>,
 }
 
 impl NewItem {
@@ -69,6 +71,8 @@ impl NewItem {
             read: false,
             done: false,
             revision: self.revision,
+            source_state: self.source_state,
+            source_done: self.source_done,
         }
     }
 }
@@ -136,7 +140,11 @@ pub async fn ingest(
             item.read = true;
         }
         let stored = state.db.store_inbox(&item)?;
-        if stored == crate::db::Stored::Unchanged || silent {
+        if matches!(
+            stored,
+            crate::db::Stored::Unchanged | crate::db::Stored::Closed
+        ) || silent
+        {
             continue;
         }
         fresh += 1;

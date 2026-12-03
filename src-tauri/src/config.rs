@@ -141,6 +141,11 @@ pub struct FeedConfig {
     pub url_template: String,
     /// When this value changes, a stored item comes back as unread, even if done.
     pub revision_field: String,
+    /// Field that says the item is finished at the source, e.g. `state`.
+    pub done_field: String,
+    /// Comma-separated values of `done_field` that mean done; empty means any
+    /// non-empty value, e.g. a `resolvedAt` timestamp.
+    pub done_values: String,
     pub interval_secs: u64,
 }
 
@@ -162,6 +167,8 @@ impl Default for FeedConfig {
             url_field: "url".into(),
             url_template: String::new(),
             revision_field: String::new(),
+            done_field: String::new(),
+            done_values: String::new(),
             interval_secs: 120,
         }
     }
@@ -452,10 +459,29 @@ pub fn expand_home(p: &str) -> PathBuf {
 }
 
 pub fn load(path: &Path) -> Config {
-    std::fs::read_to_string(path)
+    let mut cfg: Config = std::fs::read_to_string(path)
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    fill_preset_mappings(&mut cfg);
+    cfg
+}
+
+/// Feedback inputs saved before feeds had these mappings get the ones their
+/// preset now has.
+fn fill_preset_mappings(cfg: &mut Config) {
+    for input in &mut cfg.inputs {
+        let InputSource::Feed(f) = &mut input.source else {
+            continue;
+        };
+        if !f.url.contains("fleetyards.net/api/v1/feedback") {
+            continue;
+        }
+        if f.done_field.trim().is_empty() {
+            f.done_field = "state".into();
+            f.done_values = "resolved".into();
+        }
+    }
 }
 
 pub fn save(path: &Path, config: &Config) -> anyhow::Result<()> {
@@ -476,6 +502,26 @@ pub fn save(path: &Path, config: &Config) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn feedback_inputs_get_their_preset_mappings() {
+        let mut cfg = Config::default();
+        cfg.inputs.push(Input {
+            source: InputSource::Feed(Box::new(FeedConfig {
+                url: "https://admin.fleetyards.net/api/v1/feedback/".into(),
+                ..FeedConfig::default()
+            })),
+            ..Input::default()
+        });
+        fill_preset_mappings(&mut cfg);
+        let InputSource::Feed(f) = &cfg.inputs[0].source else {
+            panic!("not a feed");
+        };
+        assert_eq!(
+            (f.done_field.as_str(), f.done_values.as_str()),
+            ("state", "resolved")
+        );
+    }
 
     fn org(repos: &[&str]) -> Target {
         Target {

@@ -559,7 +559,9 @@ async function save() {
           <p class="muted small">
             Polls any JSON or GraphQL endpoint that lists items. Map fields by dotted path (<code>user.name</code>,
             <code>data.0.id</code>) or by template (<code>{count}× in {namespace}</code>). When the revision field changes, an item
-            comes back as unread, even after you marked it done. That suits error incidents that recur.
+            comes back as unread, even after you marked it done. That suits error incidents that recur. When the done field
+            matches one of the done values (or has any value, if none are given), the item is marked done; reopened at the
+            source, it comes back.
           </p>
           <div class="cols">
             <label>
@@ -620,6 +622,8 @@ async function save() {
             <label>Link field<input v-model="input.source.urlField" /></label>
             <label>Link template<input v-model="input.source.urlTemplate" placeholder="https://…/{id}" /></label>
             <label>Revision<input v-model="input.source.revisionField" placeholder="e.g. count" /></label>
+            <label>Done field<input v-model="input.source.doneField" placeholder="e.g. state" /></label>
+            <label>Done values<input v-model="input.source.doneValues" placeholder="e.g. resolved, closed" /></label>
           </div>
         </div>
       </template>

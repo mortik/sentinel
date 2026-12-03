@@ -55,6 +55,27 @@ pub fn field(item: &Value, spec: &str) -> Option<String> {
     }
 }
 
+/// None when no done field is set, so the item's state stays yours to manage.
+fn done_at_source(item: &Value, cfg: &FeedConfig) -> Option<bool> {
+    let spec = cfg.done_field.trim();
+    if spec.is_empty() {
+        return None;
+    }
+    let value = field(item, spec)
+        .map(|v| v.trim().to_lowercase())
+        .filter(|v| !v.is_empty());
+    let wanted: Vec<String> = cfg
+        .done_values
+        .split(',')
+        .map(|v| v.trim().to_lowercase())
+        .filter(|v| !v.is_empty())
+        .collect();
+    Some(match value {
+        None => false,
+        Some(v) => wanted.is_empty() || wanted.contains(&v),
+    })
+}
+
 pub(crate) fn percent_encode(s: &str) -> String {
     s.bytes()
         .map(|b| match b {
@@ -187,6 +208,8 @@ pub async fn fetch(input: &Input, cfg: &FeedConfig) -> Result<Vec<InboxItem>> {
                     author: field(it, &cfg.author_field),
                     created_at: field(it, &cfg.created_field).unwrap_or_else(|| now.clone()),
                     revision: field(it, &cfg.revision_field),
+                    source_state: field(it, cfg.done_field.trim()),
+                    source_done: done_at_source(it, cfg),
                 }
                 .into_item(input),
             )
