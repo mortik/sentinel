@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { cached } from "../pageCache";
 import { enterToSend } from "../enterToSend";
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, reactive, ref } from "vue";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, on, timeAgo, type Config, type ErrorIncident, type Item, type Overview, type Run, type Target } from "../api";
 import TodoPanel from "./TodoPanel.vue";
+import InboxCard from "./InboxCard.vue";
 
 const props = defineProps<{ target: Target; config: Config }>();
 const emit = defineEmits<{ "run-started": [run: Run]; "open-settings": [] }>();
@@ -44,6 +45,13 @@ function needsAction(i: Item) {
 // waiting on you, your own work, then reference lists. Empty cards sink.
 const EMPTY = 100;
 const TODOS_ORDER = 6;
+// Feedback and messages are people waiting, like mentions.
+const INBOX_RANK = 3;
+
+const inboxCards = computed(() =>
+  props.target.inboxInputIds.flatMap((id) => props.config.inputs.filter((i) => i.id === id)),
+);
+const inboxCounts = reactive<Record<string, number>>({});
 
 const errorsOrder = computed(() => {
   const e = overview.value;
@@ -311,6 +319,13 @@ onUnmounted(() => unlisten?.());
           </li>
         </ul>
       </section>
+      <InboxCard
+        v-for="(input, n) in inboxCards"
+        :key="input.id"
+        :input="input"
+        :style="{ order: ((inboxCounts[input.id] ? INBOX_RANK : EMPTY + INBOX_RANK) * 10) + n }"
+        @count="(c) => (inboxCounts[input.id] = c)"
+      />
       <TodoPanel
         :config="config"
         :target-id="target.id"

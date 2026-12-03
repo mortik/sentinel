@@ -265,6 +265,8 @@ pub struct Target {
     /// for the current deploy on its dashboard.
     pub appsignal_input_id: Option<String>,
     pub appsignal_scope: ErrorScope,
+    /// Inputs whose open items get a card on this sector's dashboard.
+    pub inbox_input_ids: Vec<String>,
 }
 
 /// Which AppSignal errors a sector's dashboard shows. `Deploy` needs the app
@@ -366,6 +368,7 @@ impl Default for Target {
             repos: Vec::new(),
             appsignal_input_id: None,
             appsignal_scope: ErrorScope::Deploy,
+            inbox_input_ids: Vec::new(),
         }
     }
 }

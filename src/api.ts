@@ -23,6 +23,7 @@ export interface Target {
   views: IssueView[];
   repos: string[];
   appsignalInputId: string | null;
+  inboxInputIds: string[];
   appsignalScope: "deploy" | "open";
 }
 
@@ -396,6 +397,7 @@ export function newTarget(): Target {
     views: [],
     repos: [],
     appsignalInputId: null,
+    inboxInputIds: [],
     appsignalScope: "deploy",
   };
 }

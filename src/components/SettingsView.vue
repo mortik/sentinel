@@ -744,6 +744,23 @@ async function save() {
         Add an "AppSignal errors" input under Inputs first.
       </p>
 
+      <h3>Inbox cards</h3>
+      <div v-if="draft.inputs.some((i) => !isAppsignal(i))" class="chips">
+        <label
+          v-for="i in draft.inputs.filter((i) => !isAppsignal(i))"
+          :key="i.id"
+          class="chip"
+          :class="{ on: t.inboxInputIds.includes(i.id) }"
+        >
+          <input type="checkbox" :checked="t.inboxInputIds.includes(i.id)" @change="toggle(t.inboxInputIds, i.id)" />
+          {{ i.label || i.source.kind }}
+        </label>
+      </div>
+      <p class="muted small">
+        Each picked input gets a card on this sector's dashboard with its open items, e.g. Fleetyards feedback.
+        <template v-if="!draft.inputs.some((i) => !isAppsignal(i))">Add an input under Inputs first.</template>
+      </p>
+
       <h3>Claude account</h3>
       <div class="row">
         <label class="grow">
