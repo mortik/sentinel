@@ -83,6 +83,7 @@ onMounted(async () => {
     await on<string>("poll-done", (at) => {
       pollError.value = null;
       lastPoll.value = at;
+      if (viewerError.value) loadViewer();
     }),
   );
 });
@@ -158,6 +159,9 @@ onUnmounted(() => unlisten.forEach((u) => u()));
     <main class="main">
       <div v-if="viewerError && view.kind !== 'settings'" class="error banner">
         GitHub is not connected: {{ viewerError }}
+      </div>
+      <div v-else-if="pollError && view.kind !== 'settings'" class="error banner">
+        Scan failed: {{ pollError }}
       </div>
       <OverviewView
         v-if="view.kind === 'target' && currentTarget"
