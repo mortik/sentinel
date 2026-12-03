@@ -399,6 +399,13 @@ pub fn run() {
             tauri::async_runtime::spawn(telegram::run_loop(state));
             Ok(())
         })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::Focused(focused) = event
+                && let Some(state) = window.try_state::<Shared>()
+            {
+                state.set_focused(*focused);
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             get_config,
             save_config,

@@ -4,6 +4,7 @@ use crate::github::{self, Gh};
 use anyhow::{Result, anyhow};
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 use tauri::{AppHandle, Emitter};
 use tauri_plugin_notification::NotificationExt;
@@ -22,6 +23,7 @@ pub struct AppState {
     pub inputs_poke: Notify,
     pub input_status: std::sync::Mutex<HashMap<String, crate::inputs::InputStatus>>,
     gh: Mutex<Option<(Gh, String)>>,
+    focused: AtomicBool,
 }
 
 impl AppState {
@@ -38,6 +40,7 @@ impl AppState {
             inputs_poke: Notify::new(),
             input_status: std::sync::Mutex::new(HashMap::new()),
             gh: Mutex::new(None),
+            focused: AtomicBool::new(false),
         })
     }
 
@@ -151,7 +154,20 @@ impl AppState {
         let _ = self.app.emit(event, payload);
     }
 
+    pub fn set_focused(&self, focused: bool) {
+        self.focused.store(focused, Ordering::Relaxed);
+    }
+
+    /// Desktop and Telegram notifications are for when you are not looking at
+    /// Sentinel; while its window has focus, the app itself shows what is new.
+    pub fn is_away(&self) -> bool {
+        !self.focused.load(Ordering::Relaxed)
+    }
+
     pub fn notify(&self, title: &str, body: &str) {
+        if !self.is_away() {
+            return;
+        }
         let _ = self
             .app
             .notification()

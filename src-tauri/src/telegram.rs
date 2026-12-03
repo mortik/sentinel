@@ -45,7 +45,7 @@ pub async fn send(state: &Shared, chat_id: i64, text: &str) {
 
 pub async fn broadcast(state: &Shared, text: &str) {
     let tg = state.config().telegram;
-    if !tg.enabled {
+    if !tg.enabled || !state.is_away() {
         return;
     }
     for chat in tg.allowed_chat_ids {
