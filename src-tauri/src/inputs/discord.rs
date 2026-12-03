@@ -1,4 +1,4 @@
-use super::{NewItem, TestResult, ingest, set_status};
+use super::{NewItem, Rejected, TestResult, ingest, set_failure, set_status};
 use crate::config::{DiscordConfig, Input};
 use crate::state::Shared;
 use anyhow::{Result, anyhow, bail};
@@ -29,6 +29,12 @@ async fn get(token: &str, path: &str) -> Result<Value> {
         .await?;
     let status = res.status();
     let v: Value = res.json().await.unwrap_or(Value::Null);
+    if status == reqwest::StatusCode::UNAUTHORIZED {
+        return Err(Rejected(
+            "Discord rejected the bot token (401): reset it in the developer portal → Bot and paste the new one".into(),
+        )
+        .into());
+    }
     if !status.is_success() {
         bail!(
             "Discord {path}: HTTP {status} {}",
@@ -77,20 +83,13 @@ fn message_item(input: &Input, m: &Value, channel: Option<String>) -> Option<cra
 }
 
 /// Keeps one gateway session alive for an input until the task is aborted.
-pub async fn run(state: Shared, input_id: String, cfg: DiscordConfig) {
+pub async fn run(state: Shared, input_id: String, label: String, cfg: DiscordConfig) {
     loop {
         let wait = match session(&state, &input_id, &cfg).await {
             Ok(()) => 2,
-            Err(e) => {
-                let msg = format!("{e:#}");
-                set_status(&state, &input_id, false, msg.clone());
-                // Bad token or missing privileged intent: retrying fast will not help.
-                if msg.contains("4004") || msg.contains("4014") {
-                    300
-                } else {
-                    15
-                }
-            }
+            // Saving or toggling the input restarts this task, which is the retry.
+            Err(e) if set_failure(&state, &input_id, &label, &e) => 24 * 3600,
+            Err(_) => 15,
         };
         tokio::time::sleep(Duration::from_secs(wait)).await;
     }
@@ -139,12 +138,11 @@ async fn session(state: &Shared, input_id: &str, cfg: &DiscordConfig) -> Result<
                     Some(Ok(Message::Text(t))) => t.to_string(),
                     Some(Ok(Message::Close(frame))) => {
                         let (code, reason) = frame.map(|f| (u16::from(f.code), f.reason.to_string())).unwrap_or((0, String::new()));
-                        let hint = match code {
-                            4004 => " — the bot token is invalid",
-                            4014 => " — enable the Message Content intent for the bot in the Discord developer portal",
-                            _ => "",
-                        };
-                        bail!("gateway closed {code} {reason}{hint}");
+                        match code {
+                            4004 => return Err(Rejected(format!("Discord rejected the bot token ({code}): reset it in the developer portal → Bot and paste the new one")).into()),
+                            4014 => return Err(Rejected(format!("Discord refused a privileged intent ({code}): enable Message Content Intent in the developer portal → Bot, then save this input")).into()),
+                            _ => bail!("gateway closed {code} {reason}"),
+                        }
                     }
                     Some(Ok(_)) => continue,
                     Some(Err(e)) => return Err(e.into()),

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import type { UnlistenFn } from "@tauri-apps/api/event";
-import { api, on, type Config, type Run } from "./api";
+import { api, on, type Config, type InputStatus, type Run } from "./api";
 import OverviewView from "./components/OverviewView.vue";
 import RunsView from "./components/RunsView.vue";
 import SettingsView from "./components/SettingsView.vue";
@@ -21,6 +21,16 @@ const view = ref<View>({ kind: "settings" });
 const runs = ref<Run[]>([]);
 const selectedRunId = ref<string | null>(null);
 const pollError = ref<string | null>(null);
+const inputStatus = ref<Record<string, InputStatus>>({});
+const rejectedInputs = computed(() => {
+  const labels: Record<string, string> = Object.fromEntries(
+    (config.value?.inputs ?? []).filter((i) => i.enabled).map((i) => [i.id, i.label || i.source.kind]),
+  );
+  if (config.value?.telegram.enabled) labels.telegram = "Telegram bot";
+  return Object.entries(inputStatus.value)
+    .filter(([id, s]) => s.needsAuth && id in labels)
+    .map(([id]) => labels[id]);
+});
 const lastPoll = ref<string | null>(null);
 const unread = ref(0);
 const openTodos = ref(0);
@@ -79,6 +89,8 @@ onMounted(async () => {
   unlisten.push(await on("todos-changed", loadTodoCount));
   unlisten.push(await on<Run>("run-updated", upsertRun));
   unlisten.push(await on<string>("poll-error", (e) => (pollError.value = e)));
+  inputStatus.value = await api.inputStatus();
+  unlisten.push(await on<[string, InputStatus]>("input-status", ([id, st]) => (inputStatus.value = { ...inputStatus.value, [id]: st })));
   unlisten.push(
     await on<string>("poll-done", (at) => {
       pollError.value = null;
@@ -162,6 +174,10 @@ onUnmounted(() => unlisten.forEach((u) => u()));
       </div>
       <div v-else-if="pollError && view.kind !== 'settings'" class="error banner">
         Scan failed: {{ pollError }}
+      </div>
+      <div v-if="rejectedInputs.length && view.kind !== 'settings'" class="error banner">
+        {{ rejectedInputs.join(", ") }} {{ rejectedInputs.length > 1 ? "were" : "was" }} rejected and paused:
+        <a href="#" @click.prevent="view = { kind: 'settings' }">fix in Settings</a>
       </div>
       <OverviewView
         v-if="view.kind === 'target' && currentTarget"

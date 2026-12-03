@@ -141,6 +141,11 @@ async fn query(feed: &FeedConfig, query: &str, variables: Value) -> Result<Value
     // The URL carries the token; reqwest would print it in the error.
     let res = req.send().await.map_err(|e| e.without_url())?;
     let status = res.status();
+    if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
+        bail!(
+            "AppSignal rejected the token ({status}): paste a new personal API token in the AppSignal input"
+        );
+    }
     let body: Value = res
         .json()
         .await

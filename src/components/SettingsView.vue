@@ -428,6 +428,11 @@ async function save() {
           />
         </label>
       </div>
+      <div v-if="draft.telegram.enabled && statuses.telegram" class="status" :class="{ bad: !statuses.telegram.ok }">
+        <span v-if="statuses.telegram.needsAuth" class="badge bad">paused</span>
+        <span v-else class="dot" />
+        <span>{{ statuses.telegram.message }} · {{ timeAgo(statuses.telegram.at) }} ago</span>
+      </div>
     </section>
 
     <header class="row">
@@ -449,8 +454,11 @@ async function save() {
         <label class="check"><input v-model="input.enabled" type="checkbox" /> Enabled</label>
       </div>
       <div v-if="statuses[input.id]" class="status" :class="{ bad: !statuses[input.id].ok }">
-        <span class="dot" /> {{ statuses[input.id].message }} · {{ timeAgo(statuses[input.id].at) }} ago
+        <span v-if="statuses[input.id].needsAuth" class="badge bad">paused</span>
+        <span v-else class="dot" />
+        <span>{{ statuses[input.id].message }} · {{ timeAgo(statuses[input.id].at) }} ago</span>
       </div>
+      <p v-if="statuses[input.id]?.needsAuth" class="muted small">Polling is paused until you save Settings or toggle this input.</p>
 
       <template v-if="input.source.kind === 'slack'">
         <p class="muted small">

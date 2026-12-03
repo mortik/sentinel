@@ -1,4 +1,4 @@
-use super::{NewItem, TestResult};
+use super::{NewItem, Rejected, TestResult};
 use crate::config::{Input, SlackConfig};
 use crate::db::InboxItem;
 use crate::state::Shared;
@@ -56,6 +56,19 @@ impl Slack {
                 .as_str()
                 .map(|n| format!(" (needs scope {n})"))
                 .unwrap_or_default();
+            let rejected = match err {
+                "invalid_auth" | "not_authed" | "token_revoked" | "token_expired"
+                | "account_inactive" => Some(
+                    "Slack rejected the token: paste a new one from the app's OAuth & Permissions page",
+                ),
+                "missing_scope" => Some(
+                    "add the scope under OAuth & Permissions, reinstall the app and paste the new token",
+                ),
+                _ => None,
+            };
+            if let Some(hint) = rejected {
+                return Err(Rejected(format!("Slack {method}: {err}{needed}: {hint}")).into());
+            }
             bail!("Slack {method}: {err}{needed}");
         }
         Ok(v)

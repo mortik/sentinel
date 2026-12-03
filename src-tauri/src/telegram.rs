@@ -53,35 +53,70 @@ pub async fn broadcast(state: &Shared, text: &str) {
     }
 }
 
+/// Key of the bot's entry in the input status map.
+pub const STATUS_ID: &str = "telegram";
+
 pub async fn run_loop(state: Shared) {
     let http = client();
     let mut offset: i64 = 0;
+    let mut connected = false;
+    // A token Telegram rejected is not tried again until it changes.
+    let mut rejected: Option<String> = None;
     loop {
         let tg = state.config().telegram;
-        if !tg.enabled || tg.bot_token.is_empty() {
+        if !tg.enabled
+            || tg.bot_token.is_empty()
+            || rejected.as_deref() == Some(tg.bot_token.as_str())
+        {
             tokio::time::sleep(Duration::from_secs(10)).await;
             continue;
         }
+        rejected = None;
         let res = http
             .get(format!(
                 "https://api.telegram.org/bot{}/getUpdates",
-                tg.bot_token
+                tg.bot_token.trim()
             ))
             .query(&[("timeout", "45"), ("offset", &offset.to_string())])
             .send()
             .await;
         let updates = match res {
             Ok(r) => r.json::<Value>().await.ok(),
-            Err(_) => None,
+            // The error would print the URL, which carries the token.
+            Err(e) => Some(json!({ "ok": false, "description": e.without_url().to_string() })),
         };
         let Some(list) = updates
             .as_ref()
             .and_then(|u| u.get("result"))
             .and_then(Value::as_array)
         else {
+            let code = updates.as_ref().and_then(|u| u["error_code"].as_i64());
+            let description = updates
+                .as_ref()
+                .and_then(|u| u["description"].as_str())
+                .unwrap_or("no answer")
+                .to_string();
+            let error = match code {
+                Some(401 | 404) => {
+                    rejected = Some(tg.bot_token.clone());
+                    anyhow::Error::new(crate::inputs::Rejected(format!(
+                        "Telegram rejected the bot token ({description}): get a new one from @BotFather and save"
+                    )))
+                }
+                Some(409) => anyhow::anyhow!(
+                    "another client is polling this bot ({description}): quit the other Sentinel or remove the bot's webhook"
+                ),
+                _ => anyhow::anyhow!("Telegram: {description}"),
+            };
+            crate::inputs::set_failure(&state, STATUS_ID, "Telegram bot", &error);
+            connected = false;
             tokio::time::sleep(Duration::from_secs(10)).await;
             continue;
         };
+        if !connected {
+            connected = true;
+            crate::inputs::set_status(&state, STATUS_ID, true, "Connected");
+        }
         for u in list {
             offset = offset.max(u["update_id"].as_i64().unwrap_or(0) + 1);
             let (Some(chat), Some(text)) = (

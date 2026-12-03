@@ -144,6 +144,12 @@ pub async fn fetch(input: &Input, cfg: &FeedConfig) -> Result<Vec<InboxItem>> {
             .chars()
             .take(300)
             .collect();
+        if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
+            return Err(super::Rejected(format!(
+                "HTTP {status}: the token was rejected, paste a new one: {body}"
+            ))
+            .into());
+        }
         return Err(anyhow!("HTTP {status}: {body}"));
     }
     let v: Value = res.json().await.context("response is not JSON")?;

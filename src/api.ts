@@ -176,6 +176,7 @@ export interface InputStatus {
   ok: boolean;
   message: string;
   at: string;
+  needsAuth: boolean;
 }
 
 export interface TestResult {

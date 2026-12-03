@@ -18,7 +18,22 @@ pub struct InputStatus {
     pub ok: bool,
     pub message: String,
     pub at: String,
+    /// The service rejected the credentials; polling waits for a save.
+    pub needs_auth: bool,
 }
+
+/// The service rejected the credentials or the access they grant, so retrying
+/// with the same settings cannot succeed.
+#[derive(Debug)]
+pub struct Rejected(pub String);
+
+impl std::fmt::Display for Rejected {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Rejected {}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -59,10 +74,35 @@ impl NewItem {
 }
 
 pub fn set_status(state: &Shared, input_id: &str, ok: bool, message: impl Into<String>) {
+    store_status(state, input_id, ok, message.into(), false);
+}
+
+/// Records a failure and returns whether it needs new credentials. The first
+/// rejection of a run also raises a notification, since nothing retries it.
+pub fn set_failure(state: &Shared, input_id: &str, label: &str, e: &anyhow::Error) -> bool {
+    let needs_auth = e.downcast_ref::<Rejected>().is_some();
+    let message = format!("{e:#}");
+    if needs_auth {
+        let was = state
+            .input_status
+            .lock()
+            .unwrap()
+            .get(input_id)
+            .is_some_and(|s| s.needs_auth);
+        if !was {
+            state.notify(&format!("{label} needs attention"), &message);
+        }
+    }
+    store_status(state, input_id, false, message, needs_auth);
+    needs_auth
+}
+
+fn store_status(state: &Shared, input_id: &str, ok: bool, message: String, needs_auth: bool) {
     let status = InputStatus {
         ok,
-        message: message.into(),
+        message,
         at: chrono::Utc::now().to_rfc3339(),
+        needs_auth,
     };
     state
         .input_status
@@ -70,6 +110,15 @@ pub fn set_status(state: &Shared, input_id: &str, ok: bool, message: impl Into<S
         .unwrap()
         .insert(input_id.to_string(), status.clone());
     state.emit("input-status", (input_id.to_string(), status));
+}
+
+pub fn needs_auth(state: &Shared, input_id: &str) -> bool {
+    state
+        .input_status
+        .lock()
+        .unwrap()
+        .get(input_id)
+        .is_some_and(|s| s.needs_auth)
 }
 
 /// Stores items; the first batch of a polled input is history and stays silent.
@@ -144,6 +193,7 @@ pub async fn test(state: &Shared, input: &Input) -> Result<TestResult> {
 pub async fn run_loop(state: Shared) {
     let mut gateways: HashMap<String, (DiscordConfig, JoinHandle<()>)> = HashMap::new();
     let mut last_poll: HashMap<String, Instant> = HashMap::new();
+    let mut retry_rejected = false;
     loop {
         let cfg = state.config();
 
@@ -159,7 +209,7 @@ pub async fn run_loop(state: Shared) {
             })
             .collect();
         gateways.retain(|id, (c, handle)| {
-            let keep = wanted.get(id) == Some(c);
+            let keep = wanted.get(id) == Some(c) && !(retry_rejected && needs_auth(&state, id));
             if !keep {
                 handle.abort();
             }
@@ -167,8 +217,14 @@ pub async fn run_loop(state: Shared) {
         });
         for (id, c) in wanted {
             if let std::collections::hash_map::Entry::Vacant(slot) = gateways.entry(id.clone()) {
+                let label = cfg
+                    .inputs
+                    .iter()
+                    .find(|i| i.id == id)
+                    .map(|i| i.label.clone())
+                    .unwrap_or_default();
                 let handle =
-                    tauri::async_runtime::spawn(discord::run(state.clone(), id, c.clone()));
+                    tauri::async_runtime::spawn(discord::run(state.clone(), id, label, c.clone()));
                 slot.insert((c, handle));
             }
         }
@@ -182,6 +238,7 @@ pub async fn run_loop(state: Shared) {
             if last_poll
                 .get(&input.id)
                 .is_some_and(|t| t.elapsed().as_secs() < interval)
+                || (!retry_rejected && needs_auth(&state, &input.id))
             {
                 continue;
             }
@@ -201,16 +258,35 @@ pub async fn run_loop(state: Shared) {
                             true,
                             format!("{total} items checked, {fresh} new"),
                         ),
-                        Err(e) => set_status(&state, &input.id, false, format!("{e:#}")),
+                        Err(e) => {
+                            set_failure(&state, &input.id, &input.label, &e);
+                        }
                     }
                 }
-                Err(e) => set_status(&state, &input.id, false, format!("{e:#}")),
+                Err(e) => {
+                    set_failure(&state, &input.id, &input.label, &e);
+                }
             }
         }
 
-        tokio::select! {
-            _ = tokio::time::sleep(Duration::from_secs(15)) => {}
-            _ = state.inputs_poke.notified() => last_poll.clear(),
-        }
+        retry_rejected = tokio::select! {
+            _ = tokio::time::sleep(Duration::from_secs(15)) => false,
+            _ = state.inputs_poke.notified() => {
+                last_poll.clear();
+                true
+            }
+        };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejection_survives_added_context() {
+        let e = anyhow::Error::new(Rejected("bad token".into())).context("polling Slack");
+        assert!(e.downcast_ref::<Rejected>().is_some());
+        assert!(anyhow::anyhow!("timeout").downcast_ref::<Rejected>().is_none());
     }
 }
