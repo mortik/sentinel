@@ -624,6 +624,10 @@ async function save() {
             <label>Revision<input v-model="input.source.revisionField" placeholder="e.g. count" /></label>
             <label>Done field<input v-model="input.source.doneField" placeholder="e.g. state" /></label>
             <label>Done values<input v-model="input.source.doneValues" placeholder="e.g. resolved, closed" /></label>
+            <label
+              class="wide"
+              title="Fetched with the same token when a Claude run starts from an item; the whole response, e.g. replies, goes into the run's context"
+            >Detail URL<input v-model="input.source.detailUrl" placeholder="https://…/items/{id}" /></label>
           </div>
         </div>
       </template>

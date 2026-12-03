@@ -20,6 +20,8 @@ pub struct RunRequest {
     pub prompt: String,
     pub source: Source,
     pub resume: Option<Run>,
+    /// Sent after the request on the first turn only.
+    pub context: Option<String>,
 }
 
 /// Starts a run, or continues `req.resume` in place: a follow-up resumes the
@@ -42,7 +44,8 @@ pub async fn start(state: Shared, req: RunRequest) -> Result<Run> {
             (prev, session, Some(req.prompt))
         }
         None => {
-            let run = db::new_run(&target.id, &req.repo, req.number, &req.prompt, req.source);
+            let mut run = db::new_run(&target.id, &req.repo, req.number, &req.prompt, req.source);
+            run.context = req.context.filter(|c| !c.trim().is_empty());
             state.db.insert_run(&run)?;
             (run, None, None)
         }
@@ -676,9 +679,13 @@ async fn execute(
     state.emit("run-updated", run.clone());
 
     let request = follow_up.unwrap_or_else(|| run.prompt.clone());
-    let prompt = match resume {
-        None => initial_prompt(&run.repo, run.number, &request),
-        Some(_) => request,
+    let prompt = match (&resume, &run.context) {
+        (None, Some(context)) => format!(
+            "{}\n\n{context}",
+            initial_prompt(&run.repo, run.number, &request)
+        ),
+        (None, None) => initial_prompt(&run.repo, run.number, &request),
+        (Some(_), _) => request,
     };
     let earlier_cost = run.cost_usd.unwrap_or(0.0);
 
@@ -858,6 +865,7 @@ pub async fn allow_and_continue(
         ),
         source: prev.source.clone(),
         resume: Some(prev),
+        context: None,
     };
     start(state.clone(), req).await
 }

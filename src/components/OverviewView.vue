@@ -1,10 +1,22 @@
 <script setup lang="ts">
 import { cached } from "../pageCache";
 import { enterToSend } from "../enterToSend";
-import { computed, onMounted, onUnmounted, reactive, ref } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from "vue";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { api, on, timeAgo, type Config, type ErrorIncident, type Item, type Overview, type Run, type Target } from "../api";
+import {
+  api,
+  inboxPresets,
+  on,
+  timeAgo,
+  type Config,
+  type ErrorIncident,
+  type InboxItem,
+  type Item,
+  type Overview,
+  type Run,
+  type Target,
+} from "../api";
 import TodoPanel from "./TodoPanel.vue";
 import InboxCard from "./InboxCard.vue";
 
@@ -22,7 +34,7 @@ const appsignalUnlinked = computed(
 const overview = cached<Overview | null>(() => `overview:${props.target.id}`, null);
 const loading = ref(false);
 const error = ref<string | null>(null);
-const asking = ref<{ item: Item | null; repo: string; prompt: string } | null>(null);
+const asking = ref<{ item: Item | null; inbox?: InboxItem; repo: string; prompt: string } | null>(null);
 const starting = ref(false);
 const startError = ref<string | null>(null);
 let unlisten: UnlistenFn | undefined;
@@ -86,6 +98,7 @@ const sections = computed(() => {
 });
 
 const presets = computed(() => {
+  if (asking.value?.inbox) return inboxPresets;
   const item = asking.value?.item;
   if (!item) return ["Summarise what is going on in this repository right now."];
   if (item.kind === "pr" && item.author === "dependabot")
@@ -123,6 +136,23 @@ function ask(item: Item | null) {
   asking.value = { item, repo, prompt: "" };
 }
 
+function askInbox(item: InboxItem) {
+  ask(null);
+  if (!asking.value) return;
+  asking.value.inbox = item;
+  asking.value.prompt = inboxPresets[1];
+  nextTick(() => document.querySelector(".ask")?.scrollIntoView({ behavior: "smooth", block: "nearest" }));
+}
+
+// The item's full record, discussion included, rides along with the request.
+async function inboxContext() {
+  const inbox = asking.value?.inbox;
+  if (!inbox) return undefined;
+  const context = await api.inboxContext(inbox.id);
+  await api.setInboxState([inbox.id], { read: true });
+  return context;
+}
+
 function investigate(incident: ErrorIncident) {
   ask(null);
   if (!asking.value) return;
@@ -145,7 +175,7 @@ async function start() {
   startError.value = null;
   try {
     const { item, repo, prompt } = asking.value;
-    const run = await api.startRun(props.target.id, repo, item?.number ?? null, prompt);
+    const run = await api.startRun(props.target.id, repo, item?.number ?? null, prompt, await inboxContext());
     asking.value = null;
     emit("run-started", run);
   } catch (e) {
@@ -161,7 +191,8 @@ async function startInTerminal() {
   startError.value = null;
   try {
     const { item, repo, prompt } = asking.value;
-    await api.startTerminal(props.target.id, repo, item?.number ?? null, prompt.trim());
+    const context = await inboxContext();
+    await api.startTerminal(props.target.id, repo, item?.number ?? null, [prompt.trim(), context].filter(Boolean).join("\n\n"));
     asking.value = null;
   } catch (e) {
     startError.value = String(e);
@@ -226,6 +257,10 @@ onUnmounted(() => unlisten?.());
     <div v-if="asking" class="ask panel">
       <div class="row">
         <strong v-if="asking.item">{{ asking.item.repo }}#{{ asking.item.number }} — {{ asking.item.title }}</strong>
+        <template v-else-if="asking.inbox">
+          <strong class="inbox-title">Claude on: {{ asking.inbox.title || asking.inbox.body.slice(0, 80) }}</strong>
+          <input v-model="asking.repo" placeholder="owner/repo" class="repo-input" />
+        </template>
         <template v-else>
           <strong>Repository</strong>
           <input v-model="asking.repo" placeholder="owner/repo" class="repo-input" />
@@ -325,6 +360,7 @@ onUnmounted(() => unlisten?.());
         :input="input"
         :style="{ order: ((inboxCounts[input.id] ? INBOX_RANK : EMPTY + INBOX_RANK) * 10) + n }"
         @count="(c) => (inboxCounts[input.id] = c)"
+        @ask="askInbox"
       />
       <TodoPanel
         :config="config"
@@ -425,6 +461,13 @@ h2 {
 
 .repo-input {
   max-width: 260px;
+}
+
+.inbox-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .presets {

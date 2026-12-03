@@ -80,7 +80,7 @@ async function runAction() {
       await api.promoteTodo(a.todo.id, a.repo);
     } else {
       const task = [a.todo.text, a.todo.notes].filter(Boolean).join("\n\n");
-      const run = await api.startRun(a.targetId, a.repo, null, `${a.prompt}\n\n--- Todo ---\n${task}`);
+      const run = await api.startRun(a.targetId, a.repo, null, a.prompt, `--- Todo ---\n${task}`);
       emit("run-started", run);
     }
     action.value = null;

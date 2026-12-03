@@ -1,7 +1,7 @@
 use super::NewItem;
 use crate::config::{FeedConfig, Input};
 use crate::db::InboxItem;
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -131,6 +131,29 @@ pub fn with_token(cfg: &FeedConfig) -> (String, String, Vec<(String, String)>) {
     (url, body, headers)
 }
 
+/// One item's full record from `detail_url`, with `{id}` as its id at the source.
+pub async fn detail(cfg: &FeedConfig, id: &str) -> Result<Value> {
+    let mut subs = substitutions(cfg);
+    subs.push(("{id}".into(), id.to_string()));
+    let url = fill(cfg.detail_url.trim(), &subs, percent_encode);
+    let headers = with_token(cfg).2;
+    let http = reqwest::Client::builder()
+        .user_agent("sentinel")
+        .timeout(Duration::from_secs(30))
+        .build()?;
+    let mut req = http.get(&url).header("Accept", "application/json");
+    for (name, value) in headers {
+        req = req.header(name, value);
+    }
+    // reqwest errors print the URL, which may carry the token.
+    let res = req.send().await.map_err(|e| e.without_url())?;
+    let status = res.status();
+    if !status.is_success() {
+        bail!("HTTP {status}");
+    }
+    res.json().await.context("the record is not JSON")
+}
+
 pub async fn fetch(input: &Input, cfg: &FeedConfig) -> Result<Vec<InboxItem>> {
     if cfg.url.trim().is_empty() {
         return Err(anyhow!("no URL configured"));
@@ -240,6 +263,56 @@ mod tests {
         );
         assert_eq!(field(&v, "{missing}"), None);
         assert_eq!(field(&v, ""), None);
+    }
+
+    /// SENTINEL_CONFIG=<config.json> cargo test live_detail -- --ignored
+    #[tokio::test]
+    #[ignore]
+    async fn live_detail_includes_the_discussion() {
+        let cfg = crate::config::load(std::path::Path::new(
+            &std::env::var("SENTINEL_CONFIG").unwrap(),
+        ));
+        let (input, feed) = cfg
+            .inputs
+            .iter()
+            .find_map(|i| match &i.source {
+                crate::config::InputSource::Feed(f) if !f.detail_url.is_empty() => Some((i, f)),
+                _ => None,
+            })
+            .expect("a feed with a detail URL");
+        let items = fetch(input, feed).await.unwrap();
+        let external = items[0].id.strip_prefix(&format!("{}:", input.id)).unwrap();
+        let record = detail(feed, external).await.unwrap();
+        println!(
+            "replies: {}",
+            record["replies"].as_array().map_or(0, Vec::len)
+        );
+        assert!(record.get("replies").is_some());
+    }
+
+    #[test]
+    fn done_at_source_by_value_or_presence() {
+        let cfg = |field: &str, values: &str| FeedConfig {
+            done_field: field.into(),
+            done_values: values.into(),
+            ..FeedConfig::default()
+        };
+        let open = json!({ "state": "open", "resolvedAt": null });
+        let resolved = json!({ "state": "Resolved", "resolvedAt": "2026-12-03T10:00:00Z" });
+        assert_eq!(done_at_source(&open, &cfg("", "")), None);
+        assert_eq!(
+            done_at_source(&open, &cfg("state", "resolved, closed")),
+            Some(false)
+        );
+        assert_eq!(
+            done_at_source(&resolved, &cfg("state", "resolved, closed")),
+            Some(true)
+        );
+        assert_eq!(done_at_source(&open, &cfg("resolvedAt", "")), Some(false));
+        assert_eq!(
+            done_at_source(&resolved, &cfg("resolvedAt", "")),
+            Some(true)
+        );
     }
 
     #[test]

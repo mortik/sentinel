@@ -104,6 +104,7 @@ export interface FeedSource {
   revisionField: string;
   doneField: string;
   doneValues: string;
+  detailUrl: string;
 }
 
 export type InputSource = SlackSource | DiscordSource | FeedSource;
@@ -135,6 +136,12 @@ export interface InboxItem {
   sourceState: string | null;
   sourceDone: boolean | null;
 }
+
+export const inboxPresets = [
+  "Create a GitHub issue for this with a clear title, context and acceptance criteria. Reply with its link.",
+  "Investigate this report in the code and summarise the likely cause and where a fix would go.",
+  "Draft a short, friendly reply to this message that I can send myself.",
+];
 
 export interface Todo {
   id: string;
@@ -315,6 +322,7 @@ export interface Run {
   createdAt: string;
   finishedAt: string | null;
   denials: Denial[];
+  context: string | null;
 }
 
 export interface RunEvent {
@@ -345,6 +353,7 @@ export const api = {
   ownerMeta: (owner: string) => invoke<OwnerMeta>("owner_meta", { owner }),
   listRuns: () => invoke<Run[]>("list_runs"),
   listInbox: (includeDone: boolean) => invoke<InboxItem[]>("list_inbox", { includeDone }),
+  inboxContext: (id: string) => invoke<string>("inbox_context", { id }),
   setInboxState: (ids: string[], state: { read?: boolean; done?: boolean }) =>
     invoke<void>("set_inbox_state", { ids, read: state.read ?? null, done: state.done ?? null }),
   listTodos: (includeDone: boolean) => invoke<Todo[]>("list_todos", { includeDone }),
@@ -357,8 +366,8 @@ export const api = {
   testInput: (input: Input) => invoke<TestResult>("test_input", { input }),
   appsignalApps: (token: string) => invoke<AppsignalApp[]>("appsignal_apps", { token }),
   getRunEvents: (id: string) => invoke<RunEvent[]>("get_run_events", { id }),
-  startRun: (targetId: string, repo: string, number: number | null, prompt: string) =>
-    invoke<Run>("start_run", { targetId, repo, number, prompt }),
+  startRun: (targetId: string, repo: string, number: number | null, prompt: string, context?: string) =>
+    invoke<Run>("start_run", { targetId, repo, number, prompt, context: context ?? null }),
   replyRun: (id: string, prompt: string) => invoke<Run>("reply_run", { id, prompt }),
   retryRun: (id: string) => invoke<Run>("retry_run", { id }),
   allowAndContinue: (id: string, rules: string[]) => invoke<Run>("allow_and_continue", { id, rules }),
@@ -447,6 +456,7 @@ export function newFeedSource(): FeedSource {
     revisionField: "",
     doneField: "",
     doneValues: "",
+    detailUrl: "",
   };
 }
 
@@ -485,6 +495,7 @@ export const inputPresets: { key: string; label: string; make: () => Input }[] =
         urlTemplate: "https://admin.fleetyards.net/feedback/{id}",
         doneField: "state",
         doneValues: "resolved",
+        detailUrl: "https://admin.fleetyards.net/api/v1/feedback/{id}",
       }),
   },
   {

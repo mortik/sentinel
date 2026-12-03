@@ -172,6 +172,7 @@ async fn poll_once(state: &Shared) -> Result<()> {
                             author: c.author.clone(),
                         },
                         resume,
+                        context: None,
                     },
                 )
                 .await?;

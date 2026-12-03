@@ -25,6 +25,10 @@ pub struct Run {
     pub finished_at: Option<String>,
     /// Tool calls the headless session was not allowed to make.
     pub denials: Vec<Denial>,
+    /// Material sent along with the first prompt, e.g. an inbox item and its
+    /// discussion; kept apart so the request stays readable.
+    #[serde(default)]
+    pub context: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -178,6 +182,12 @@ impl Db {
         if !has_updated_at {
             conn.execute("ALTER TABLE runs ADD COLUMN updated_at TEXT", [])?;
         }
+        let has_context: bool = conn
+            .prepare("SELECT 1 FROM pragma_table_info('runs') WHERE name = 'context'")?
+            .exists([])?;
+        if !has_context {
+            conn.execute("ALTER TABLE runs ADD COLUMN context TEXT", [])?;
+        }
         let has_source_done: bool = conn
             .prepare("SELECT 1 FROM pragma_table_info('inbox') WHERE name = 'source_done'")?
             .exists([])?;
@@ -201,8 +211,8 @@ impl Db {
     pub fn insert_run(&self, run: &Run) -> Result<()> {
         self.0.lock().unwrap().execute(
             "INSERT INTO runs (id, target_id, repo, number, prompt, source, status, worktree, branch,
-               session_id, result, cost_usd, created_at, finished_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+               session_id, result, cost_usd, created_at, finished_at, context)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
             params![
                 run.id,
                 run.target_id,
@@ -217,7 +227,8 @@ impl Db {
                 run.result,
                 run.cost_usd,
                 run.created_at,
-                run.finished_at
+                run.finished_at,
+                run.context
             ],
         )?;
         Ok(())
@@ -267,10 +278,11 @@ impl Db {
                 .get::<_, Option<String>>(14)?
                 .and_then(|d| serde_json::from_str(&d).ok())
                 .unwrap_or_default(),
+            context: row.get(15)?,
         })
     }
 
-    const RUN_COLUMNS: &'static str = "id, target_id, repo, number, prompt, source, status, worktree, branch, session_id, result, cost_usd, created_at, finished_at, denials";
+    const RUN_COLUMNS: &'static str = "id, target_id, repo, number, prompt, source, status, worktree, branch, session_id, result, cost_usd, created_at, finished_at, denials, context";
 
     pub fn get_run(&self, id: &str) -> Result<Option<Run>> {
         let conn = self.0.lock().unwrap();
@@ -409,6 +421,7 @@ pub fn new_run(
         created_at: now(),
         finished_at: None,
         denials: Vec::new(),
+        context: None,
     }
 }
 
@@ -483,6 +496,17 @@ impl Db {
         ))?;
         let rows = stmt.query_map(params![include_done, limit], inbox_row)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn get_inbox(&self, id: &str) -> Result<Option<InboxItem>> {
+        let conn = self.0.lock().unwrap();
+        Ok(conn
+            .query_row(
+                &format!("SELECT {INBOX_COLUMNS} FROM inbox WHERE id = ?1"),
+                [id],
+                inbox_row,
+            )
+            .optional()?)
     }
 
     pub fn set_inbox_state(

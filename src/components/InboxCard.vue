@@ -5,7 +5,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, on, sourceTag, timeAgo, type InboxItem, type Input } from "../api";
 
 const props = defineProps<{ input: Input }>();
-const emit = defineEmits<{ count: [n: number] }>();
+const emit = defineEmits<{ count: [n: number]; ask: [item: InboxItem] }>();
 
 const items = ref<InboxItem[]>([]);
 const error = ref<string | null>(null);
@@ -68,6 +68,9 @@ onUnmounted(() => unlisten?.());
             <span v-if="!i.read" class="badge warn">new</span>
           </div>
         </div>
+        <button class="done-btn" title="Start a Claude run on this item, with its whole discussion" @click="emit('ask', i)">
+          Claude
+        </button>
         <button class="done-btn" title="Mark done" @click="api.setInboxState([i.id], { done: true, read: true })">Done</button>
       </li>
     </ul>

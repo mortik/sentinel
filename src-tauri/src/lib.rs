@@ -96,6 +96,11 @@ fn list_inbox(state: State<'_, Shared>, include_done: bool) -> CmdResult<Vec<Inb
 }
 
 #[tauri::command]
+async fn inbox_context(state: State<'_, Shared>, id: String) -> CmdResult<String> {
+    inputs::run_context(state.inner(), &id).await.map_err(err)
+}
+
+#[tauri::command]
 fn set_inbox_state(
     state: State<'_, Shared>,
     ids: Vec<String>,
@@ -237,6 +242,7 @@ async fn start_run(
     repo: String,
     number: Option<i64>,
     prompt: String,
+    context: Option<String>,
 ) -> CmdResult<Run> {
     let req = RunRequest {
         target_id,
@@ -245,6 +251,7 @@ async fn start_run(
         prompt,
         source: Source::Dashboard,
         resume: None,
+        context,
     };
     runner::start(state.inner().clone(), req)
         .await
@@ -261,6 +268,7 @@ async fn reply_run(state: State<'_, Shared>, id: String, prompt: String) -> CmdR
         prompt,
         source: Source::Dashboard,
         resume: Some(prev),
+        context: None,
     };
     runner::start(state.inner().clone(), req)
         .await
@@ -284,6 +292,7 @@ async fn retry_run(state: State<'_, Shared>, id: String) -> CmdResult<Run> {
         prompt,
         source: prev.source.clone(),
         resume: Some(prev),
+        context: None,
     };
     runner::start(state.inner().clone(), req)
         .await
@@ -429,6 +438,7 @@ pub fn run() {
             delete_todo,
             promote_todo,
             set_inbox_state,
+            inbox_context,
             input_status,
             test_input,
             appsignal_apps,

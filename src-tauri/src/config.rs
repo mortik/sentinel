@@ -146,6 +146,10 @@ pub struct FeedConfig {
     /// Comma-separated values of `done_field` that mean done; empty means any
     /// non-empty value, e.g. a `resolvedAt` timestamp.
     pub done_values: String,
+    /// One item's full record, e.g. `https://…/feedback/{id}`, fetched with
+    /// the same token when a Claude run starts from the item, so its
+    /// discussion goes into the run's context.
+    pub detail_url: String,
     pub interval_secs: u64,
 }
 
@@ -169,6 +173,7 @@ impl Default for FeedConfig {
             revision_field: String::new(),
             done_field: String::new(),
             done_values: String::new(),
+            detail_url: String::new(),
             interval_secs: 120,
         }
     }
@@ -484,6 +489,9 @@ fn fill_preset_mappings(cfg: &mut Config) {
             f.done_field = "state".into();
             f.done_values = "resolved".into();
         }
+        if f.detail_url.trim().is_empty() {
+            f.detail_url = format!("{}/{{id}}", f.url.trim().trim_end_matches('/'));
+        }
     }
 }
 
@@ -523,6 +531,10 @@ mod tests {
         assert_eq!(
             (f.done_field.as_str(), f.done_values.as_str()),
             ("state", "resolved")
+        );
+        assert_eq!(
+            f.detail_url,
+            "https://admin.fleetyards.net/api/v1/feedback/{id}"
         );
     }
 

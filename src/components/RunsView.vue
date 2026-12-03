@@ -161,7 +161,14 @@ onUnmounted(() => unlisten?.());
         </template>
       </header>
 
-      <div class="request panel"><div class="hud-label">// Directive</div>{{ run.prompt }}</div>
+      <div class="request panel">
+        <div class="hud-label">// Directive</div>
+        <div class="directive">{{ run.prompt }}</div>
+        <details v-if="run.context" class="context">
+          <summary class="hud-label">// Context sent with it</summary>
+          <pre>{{ run.context }}</pre>
+        </details>
+      </div>
 
       <div ref="logEl" class="log panel">
         <div v-for="e in events" :key="e.seq" class="ev" :class="e.kind">
@@ -274,7 +281,32 @@ h1 {
 
 .request {
   padding: 10px 14px;
+  flex: none;
+}
+
+.directive {
   white-space: pre-wrap;
+  max-height: 20vh;
+  overflow-y: auto;
+}
+
+.context {
+  margin-top: 8px;
+}
+
+.context summary {
+  cursor: pointer;
+  user-select: none;
+}
+
+.context pre {
+  margin: 6px 0 0;
+  max-height: 35vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--muted);
 }
 
 .log {

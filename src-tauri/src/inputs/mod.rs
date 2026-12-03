@@ -187,6 +187,123 @@ pub async fn ingest(
     Ok(fresh)
 }
 
+/// Writes a JSON record as indented `key: value` lines, with strings kept as
+/// real text: easier to read than JSON, for people and for Claude alike.
+fn readable(value: &serde_json::Value, indent: usize, out: &mut String) {
+    use serde_json::Value;
+    let pad = " ".repeat(indent);
+    let scalar = |v: &Value| match v {
+        Value::String(s) => s.trim().to_string(),
+        other => other.to_string(),
+    };
+    let write_text = |out: &mut String, lead: &str, text: &str| {
+        let mut lines = text.lines();
+        out.push_str(&format!("{lead} {}\n", lines.next().unwrap_or_default()));
+        for line in lines {
+            out.push_str(&format!("{pad}  {line}\n"));
+        }
+    };
+    match value {
+        Value::Object(map) => {
+            for (key, v) in map {
+                match v {
+                    Value::Null => {}
+                    Value::Object(m) if m.is_empty() => {}
+                    Value::Array(a) if a.is_empty() => {}
+                    Value::Object(_) | Value::Array(_) => {
+                        out.push_str(&format!("{pad}{key}:\n"));
+                        readable(v, indent + 2, out);
+                    }
+                    _ => write_text(out, &format!("{pad}{key}:"), &scalar(v)),
+                }
+            }
+        }
+        Value::Array(items) => {
+            for v in items {
+                match v {
+                    Value::Object(_) | Value::Array(_) => {
+                        out.push_str(&format!("{pad}-\n"));
+                        readable(v, indent + 2, out);
+                    }
+                    _ => write_text(out, &format!("{pad}-"), &scalar(v)),
+                }
+            }
+        }
+        Value::Null => {}
+        other => write_text(out, &pad, &scalar(other)),
+    }
+}
+
+/// Records longer than this are cut, so one huge thread cannot fill the prompt.
+const MAX_RECORD_CHARS: usize = 40_000;
+
+/// What a Claude run started from an inbox item gets to know about it: the
+/// stored fields and, when the input has a detail URL, the full record with
+/// its discussion.
+pub async fn run_context(state: &Shared, item_id: &str) -> Result<String> {
+    let item = state
+        .db
+        .get_inbox(item_id)?
+        .ok_or_else(|| anyhow::anyhow!("unknown inbox item"))?;
+    let input = state
+        .config()
+        .inputs
+        .into_iter()
+        .find(|i| i.id == item.input_id);
+    let label = input
+        .as_ref()
+        .map(|i| i.label.clone())
+        .unwrap_or(item.kind.clone());
+    let source = [Some(label), item.channel.clone()]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut lines = vec![format!(
+        "Source: {source}{}, {}",
+        item.author
+            .as_deref()
+            .map(|a| format!(", from {a}"))
+            .unwrap_or_default(),
+        item.created_at
+    )];
+    if let Some(t) = &item.title {
+        lines.push(format!("Title: {t}"));
+    }
+    if let Some(s) = &item.source_state {
+        lines.push(format!("Status at the source: {s}"));
+    }
+    if let Some(u) = &item.url {
+        lines.push(format!("Link: {u}"));
+    }
+    lines.push(String::new());
+    lines.push(item.body.clone());
+
+    if let Some(InputSource::Feed(cfg)) = input.as_ref().map(|i| &i.source)
+        && !cfg.detail_url.trim().is_empty()
+    {
+        let external = item_id
+            .strip_prefix(&format!("{}:", item.input_id))
+            .unwrap_or(item_id);
+        lines.push(String::new());
+        match feed::detail(cfg, external).await {
+            Ok(record) => {
+                let mut text = String::new();
+                readable(&record, 0, &mut text);
+                if text.chars().count() > MAX_RECORD_CHARS {
+                    text = text.chars().take(MAX_RECORD_CHARS).collect::<String>() + "\n… (cut)";
+                }
+                lines.push("Full record from the source, including any discussion:".into());
+                lines.push(text);
+            }
+            Err(e) => lines.push(format!(
+                "(The full record with its discussion could not be loaded: {e:#}. Fetch it yourself if you need it.)"
+            )),
+        }
+    }
+    Ok(format!("--- Inbox item ---\n{}", lines.join("\n")))
+}
+
 pub async fn test(state: &Shared, input: &Input) -> Result<TestResult> {
     match &input.source {
         InputSource::Slack(c) => slack::test(input, c).await,
@@ -296,9 +413,43 @@ mod tests {
     use super::*;
 
     #[test]
+    fn records_read_as_text() {
+        let record = serde_json::json!({
+            "message": "Is there no way to track progress?",
+            "state": "open",
+            "resolvedAt": null,
+            "replies": [
+                { "adminName": "Admin", "body": "There is:\n\n1. Open the inventory", "fromAdmin": true },
+                { "body": "Thanks", "fromAdmin": false }
+            ]
+        });
+        let mut text = String::new();
+        readable(&record, 0, &mut text);
+        assert_eq!(
+            text,
+            "message: Is there no way to track progress?\n\
+             replies:\n\
+             \x20 -\n\
+             \x20   adminName: Admin\n\
+             \x20   body: There is:\n\
+             \x20     \n\
+             \x20     1. Open the inventory\n\
+             \x20   fromAdmin: true\n\
+             \x20 -\n\
+             \x20   body: Thanks\n\
+             \x20   fromAdmin: false\n\
+             state: open\n"
+        );
+    }
+
+    #[test]
     fn rejection_survives_added_context() {
         let e = anyhow::Error::new(Rejected("bad token".into())).context("polling Slack");
         assert!(e.downcast_ref::<Rejected>().is_some());
-        assert!(anyhow::anyhow!("timeout").downcast_ref::<Rejected>().is_none());
+        assert!(
+            anyhow::anyhow!("timeout")
+                .downcast_ref::<Rejected>()
+                .is_none()
+        );
     }
 }

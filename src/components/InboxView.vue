@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { api, on, sourceTag, timeAgo, type Config, type InboxItem, type Run } from "../api";
+import { api, inboxPresets, on, sourceTag, timeAgo, type Config, type InboxItem, type Run } from "../api";
 
 const props = defineProps<{ config: Config }>();
 const emit = defineEmits<{ "run-started": [run: Run] }>();
@@ -26,11 +26,7 @@ const unreadBy = computed(() => {
 });
 const unreadTotal = computed(() => Object.values(unreadBy.value).reduce((a, b) => a + b, 0));
 
-const presets = [
-  "Create a GitHub issue for this with a clear title, context and acceptance criteria. Reply with its link.",
-  "Investigate this report in the code and summarise the likely cause and where a fix would go.",
-  "Draft a short, friendly reply to this message that I can send myself.",
-];
+const presets = inboxPresets;
 
 async function load() {
   items.value = await api.listInbox(showDone.value);
@@ -92,20 +88,11 @@ async function start() {
   const a = asking.value;
   if (!a) return;
   const i = a.item;
-  const where = [label(i), i.channel].filter(Boolean).join(" ");
-  const context = [
-    `Source: ${where}${i.author ? `, from ${i.author}` : ""}, ${new Date(i.createdAt).toUTCString()}`,
-    i.title ? `Title: ${i.title}` : null,
-    i.url ? `Link: ${i.url}` : null,
-    "",
-    i.body,
-  ]
-    .filter((l) => l !== null)
-    .join("\n");
   busy.value = true;
   error.value = null;
   try {
-    const run = await api.startRun(a.targetId, a.repo, null, `${a.prompt}\n\n--- Inbox item ---\n${context}`);
+    const context = await api.inboxContext(i.id);
+    const run = await api.startRun(a.targetId, a.repo, null, a.prompt, context);
     await api.setInboxState([i.id], { read: true });
     asking.value = null;
     emit("run-started", run);

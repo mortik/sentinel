@@ -415,6 +415,7 @@ async fn handle(state: &Shared, chat: i64, text: &str) -> Reply {
                 prompt: prompt.trim().into(),
                 source: Source::Telegram { chat_id: chat },
                 resume: Some(prev),
+                context: None,
             };
             match runner::start(state.clone(), req).await {
                 Ok(run) => Reply::new(format!("Continuing run {}.", run.id), run_buttons(&run)),
@@ -493,6 +494,7 @@ async fn start_run(state: &Shared, chat: i64, rest: &str) -> Reply {
         prompt: prompt.trim().into(),
         source: Source::Telegram { chat_id: chat },
         resume: None,
+        context: None,
     };
     match runner::start(state.clone(), req).await {
         Ok(run) => Reply::new(
