@@ -1,13 +1,106 @@
 use anyhow::{Context, Result, anyhow, bail};
+use reqwest::{RequestBuilder, Response, StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::sync::{Arc, Mutex, RwLock};
 
 const API: &str = "https://api.github.com";
 
 #[derive(Clone)]
 pub struct Gh {
     http: reqwest::Client,
-    token: String,
+    token: Arc<RwLock<String>>,
+    configured: Option<String>,
+    health: Arc<Mutex<Health>>,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Health {
+    /// None for fine-grained tokens, which do not report scopes.
+    pub scopes: Option<Vec<String>>,
+    pub rate_remaining: Option<i64>,
+    pub rate_limit: Option<i64>,
+    pub rate_reset: Option<i64>,
+    pub blocked_until: Option<i64>,
+}
+
+#[derive(Debug, Clone)]
+pub enum AuthError {
+    Unauthorized {
+        configured: bool,
+    },
+    Sso {
+        url: Option<String>,
+    },
+    RateLimited {
+        reset: i64,
+    },
+    MissingScope {
+        scope: Option<String>,
+        message: String,
+    },
+    Forbidden {
+        message: String,
+    },
+}
+
+impl std::fmt::Display for AuthError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unauthorized { configured: true } => write!(
+                f,
+                "GitHub rejected the token from Settings (401): paste a new one, or clear the field to use `gh auth token`"
+            ),
+            Self::Unauthorized { configured: false } => write!(
+                f,
+                "GitHub rejected the `gh` token (401): run `gh auth login` and press Scan"
+            ),
+            Self::Sso { url: Some(url) } => write!(
+                f,
+                "this organization enforces SAML SSO and the token is not authorized for it: authorize it at {url}"
+            ),
+            Self::Sso { url: None } => write!(
+                f,
+                "this organization enforces SAML SSO and the token is not authorized for it: run `gh auth refresh`, or authorize the token under github.com/settings/tokens"
+            ),
+            Self::RateLimited { reset } => {
+                let at = chrono::DateTime::from_timestamp(*reset, 0)
+                    .map(|t| t.with_timezone(&chrono::Local).format("%H:%M").to_string())
+                    .unwrap_or_else(|| "later".into());
+                write!(f, "GitHub rate limit reached: requests resume at {at}")
+            }
+            Self::MissingScope {
+                scope: Some(scope),
+                message,
+            } => write!(
+                f,
+                "the token lacks the `{scope}` scope: run `gh auth refresh -s {scope}` ({message})"
+            ),
+            Self::MissingScope {
+                scope: None,
+                message,
+            } => write!(f, "the token lacks a required scope: {message}"),
+            Self::Forbidden { message } => write!(f, "GitHub refused the request (403): {message}"),
+        }
+    }
+}
+
+impl std::error::Error for AuthError {}
+
+fn now() -> i64 {
+    chrono::Utc::now().timestamp()
+}
+
+fn header_i64(res: &Response, name: &str) -> Option<i64> {
+    res.headers().get(name)?.to_str().ok()?.trim().parse().ok()
+}
+
+/// Pulls `read:project` out of "... requires one of ['read:project'] ...".
+fn scope_in(message: &str) -> Option<String> {
+    let start = message.find("['")? + 2;
+    let len = message[start..].find('\'')?;
+    Some(message[start..start + len].to_string())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -300,27 +393,145 @@ fn parse_search(v: &Value) -> Vec<Item> {
 }
 
 impl Gh {
-    pub fn new(token: String) -> Self {
+    pub fn new(token: String, configured: Option<String>) -> Self {
         let http = reqwest::Client::builder()
             .user_agent("sentinel")
             .build()
             .expect("http client");
-        Self { http, token }
+        Self {
+            http,
+            token: Arc::new(RwLock::new(token)),
+            configured,
+            health: Arc::default(),
+        }
+    }
+
+    pub fn health(&self) -> Health {
+        self.health.lock().unwrap().clone()
+    }
+
+    pub fn token(&self) -> String {
+        self.token.read().unwrap().clone()
+    }
+
+    /// Sends with the current token. A 401 re-resolves the token once, so a
+    /// `gh auth login` or a rotated token is picked up without a restart.
+    async fn send(&self, build: impl Fn() -> RequestBuilder) -> Result<Response> {
+        if let Some(until) = self.health().blocked_until.filter(|u| *u > now()) {
+            return Err(AuthError::RateLimited { reset: until }.into());
+        }
+        let token = self.token();
+        let res = build().bearer_auth(&token).send().await?;
+        if res.status() == StatusCode::UNAUTHORIZED
+            && let Ok(fresh) = resolve_token(self.configured.as_deref()).await
+            && fresh != token
+        {
+            *self.token.write().unwrap() = fresh.clone();
+            let res = build().bearer_auth(&fresh).send().await?;
+            return self.inspect(res).await;
+        }
+        self.inspect(res).await
+    }
+
+    async fn inspect(&self, res: Response) -> Result<Response> {
+        let status = res.status();
+        {
+            let mut h = self.health.lock().unwrap();
+            if let Some(v) = res
+                .headers()
+                .get("x-oauth-scopes")
+                .and_then(|v| v.to_str().ok())
+            {
+                h.scopes = Some(
+                    v.split(',')
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty())
+                        .collect(),
+                );
+            }
+            if let Some(v) = header_i64(&res, "x-ratelimit-remaining") {
+                h.rate_remaining = Some(v);
+            }
+            if let Some(v) = header_i64(&res, "x-ratelimit-limit") {
+                h.rate_limit = Some(v);
+            }
+            if let Some(v) = header_i64(&res, "x-ratelimit-reset") {
+                h.rate_reset = Some(v);
+            }
+        }
+        if status.is_success() {
+            return Ok(res);
+        }
+        if status == StatusCode::UNAUTHORIZED {
+            return Err(AuthError::Unauthorized {
+                configured: self.configured.is_some(),
+            }
+            .into());
+        }
+        if status == StatusCode::FORBIDDEN || status == StatusCode::TOO_MANY_REQUESTS {
+            if let Some(sso) = res
+                .headers()
+                .get("x-github-sso")
+                .and_then(|v| v.to_str().ok())
+            {
+                let url = sso
+                    .split(';')
+                    .find_map(|p| p.trim().strip_prefix("url="))
+                    .map(str::to_string);
+                return Err(AuthError::Sso { url }.into());
+            }
+            let retry_after = header_i64(&res, "retry-after");
+            let exhausted = header_i64(&res, "x-ratelimit-remaining") == Some(0);
+            if retry_after.is_some() || exhausted {
+                let reset = retry_after
+                    .map(|s| now() + s)
+                    .or_else(|| header_i64(&res, "x-ratelimit-reset"))
+                    .unwrap_or_else(|| now() + 60);
+                self.health.lock().unwrap().blocked_until = Some(reset);
+                return Err(AuthError::RateLimited { reset }.into());
+            }
+        }
+        let body: Value = res.json().await.unwrap_or(Value::Null);
+        let message = body["message"].as_str().unwrap_or("").to_string();
+        if status == StatusCode::FORBIDDEN {
+            return Err(AuthError::Forbidden { message }.into());
+        }
+        bail!("GitHub {status}: {message}")
+    }
+
+    fn graphql_error(&self, errors: &Value) -> anyhow::Error {
+        let list = errors.as_array().cloned().unwrap_or_default();
+        for e in &list {
+            let kind = e["type"].as_str().unwrap_or("");
+            let message = e["message"].as_str().unwrap_or("").to_string();
+            if kind == "RATE_LIMITED" {
+                let reset = self.health().rate_reset.unwrap_or_else(|| now() + 60);
+                self.health.lock().unwrap().blocked_until = Some(reset);
+                return AuthError::RateLimited { reset }.into();
+            }
+            if kind == "INSUFFICIENT_SCOPES" {
+                return AuthError::MissingScope {
+                    scope: scope_in(&message),
+                    message,
+                }
+                .into();
+            }
+            if message.contains("SAML enforcement") {
+                return AuthError::Sso { url: None }.into();
+            }
+        }
+        anyhow!("GitHub GraphQL error: {errors}")
     }
 
     pub async fn graphql(&self, query: &str, variables: Value) -> Result<Value> {
+        let body = json!({ "query": query, "variables": variables });
         let res: Value = self
-            .http
-            .post(format!("{API}/graphql"))
-            .bearer_auth(&self.token)
-            .json(&json!({ "query": query, "variables": variables }))
-            .send()
+            .send(|| self.http.post(format!("{API}/graphql")).json(&body))
             .await?
-            .error_for_status()?
             .json()
             .await?;
         if let Some(errors) = res.get("errors").filter(|e| !e.is_null()) {
-            bail!("GitHub GraphQL error: {errors}");
+            return Err(self.graphql_error(errors));
         }
         res.get("data")
             .cloned()
@@ -552,15 +763,15 @@ impl Gh {
     }
 
     pub async fn comment(&self, repo: &str, number: i64, body: &str) -> Result<String> {
+        let payload = json!({ "body": body });
         let res: Value = self
-            .http
-            .post(format!("{API}/repos/{repo}/issues/{number}/comments"))
-            .bearer_auth(&self.token)
-            .header("Accept", "application/vnd.github+json")
-            .json(&json!({ "body": body }))
-            .send()
-            .await?
-            .error_for_status()
+            .send(|| {
+                self.http
+                    .post(format!("{API}/repos/{repo}/issues/{number}/comments"))
+                    .header("Accept", "application/vnd.github+json")
+                    .json(&payload)
+            })
+            .await
             .context("posting comment")?
             .json()
             .await?;
@@ -568,15 +779,15 @@ impl Gh {
     }
 
     pub async fn create_issue(&self, repo: &str, title: &str, body: &str) -> Result<String> {
+        let payload = json!({ "title": title, "body": body });
         let res: Value = self
-            .http
-            .post(format!("{API}/repos/{repo}/issues"))
-            .bearer_auth(&self.token)
-            .header("Accept", "application/vnd.github+json")
-            .json(&json!({ "title": title, "body": body }))
-            .send()
-            .await?
-            .error_for_status()
+            .send(|| {
+                self.http
+                    .post(format!("{API}/repos/{repo}/issues"))
+                    .header("Accept", "application/vnd.github+json")
+                    .json(&payload)
+            })
+            .await
             .context("creating issue")?
             .json()
             .await?;
@@ -584,16 +795,16 @@ impl Gh {
     }
 
     pub async fn react(&self, repo: &str, comment_id: i64, content: &str) -> Result<()> {
-        self.http
-            .post(format!(
-                "{API}/repos/{repo}/issues/comments/{comment_id}/reactions"
-            ))
-            .bearer_auth(&self.token)
-            .header("Accept", "application/vnd.github+json")
-            .json(&json!({ "content": content }))
-            .send()
-            .await?
-            .error_for_status()?;
+        let payload = json!({ "content": content });
+        self.send(|| {
+            self.http
+                .post(format!(
+                    "{API}/repos/{repo}/issues/comments/{comment_id}/reactions"
+                ))
+                .header("Accept", "application/vnd.github+json")
+                .json(&payload)
+        })
+        .await?;
         Ok(())
     }
 }
@@ -669,13 +880,12 @@ fn safe_name(s: &str) -> bool {
 impl Gh {
     async fn rest(&self, path: &str) -> Result<Value> {
         Ok(self
-            .http
-            .get(format!("{API}{path}"))
-            .bearer_auth(&self.token)
-            .header("Accept", "application/vnd.github+json")
-            .send()
+            .send(|| {
+                self.http
+                    .get(format!("{API}{path}"))
+                    .header("Accept", "application/vnd.github+json")
+            })
             .await?
-            .error_for_status()?
             .json()
             .await?)
     }
@@ -1042,10 +1252,18 @@ pub async fn resolve_token(configured: Option<&str>) -> Result<String> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn scope_from_insufficient_scopes_message() {
+        let msg = "Your token has not been granted the required scopes to execute this query. The 'id' field requires one of the following scopes: ['read:project'], but your token has only been granted the: ['repo'] scopes.";
+        assert_eq!(scope_in(msg).as_deref(), Some("read:project"));
+        assert_eq!(scope_in("no list here"), None);
+    }
+
+
     #[tokio::test]
     #[ignore = "hits the live GitHub API"]
     async fn live_queries_parse() {
-        let gh = Gh::new(resolve_token(None).await.unwrap());
+        let gh = Gh::new(resolve_token(None).await.unwrap(), None);
         let target = crate::config::Target {
             scope: std::env::var("GHD_SCOPE").unwrap_or_else(|_| "fleetyards".into()),
             views: vec![crate::config::IssueView {

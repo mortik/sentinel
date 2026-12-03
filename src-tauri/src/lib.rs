@@ -21,7 +21,7 @@ use tauri::{Manager, State};
 type CmdResult<T> = Result<T, String>;
 
 fn err(e: impl std::fmt::Display) -> String {
-    e.to_string()
+    format!("{e:#}")
 }
 
 #[tauri::command]

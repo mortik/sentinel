@@ -85,8 +85,13 @@ impl AppState {
         if let Some(c) = guard.as_ref() {
             return Ok(c.clone());
         }
-        let token = github::resolve_token(self.config().github_token.as_deref()).await?;
-        let gh = Gh::new(token);
+        let configured = self
+            .config()
+            .github_token
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty());
+        let token = github::resolve_token(configured.as_deref()).await?;
+        let gh = Gh::new(token, configured);
         let viewer = gh.viewer().await?;
         *guard = Some((gh.clone(), viewer.clone()));
         Ok((gh, viewer))
