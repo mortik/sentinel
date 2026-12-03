@@ -73,6 +73,9 @@ Settings → *Check login* shows which account a directory is signed in to.
   - `/reply <run-id> <text>`
   - `/log <run-id>`
   - `/stop <run-id>`
+  - `/allow <run-id>`
+
+  Run messages carry buttons for what fits the run: *Allow & continue*, *Reply*, *Stop*, *Log* and *Runs*. *Reply* opens Telegram's reply field, and your answer continues the run. Inbox messages get an *Open* button. Desktop and Telegram notifications go out only while Sentinel's window doesn't have focus.
 
 Runs are unattended and cannot ask for permission. Configure each target's permission mode and allowed tools (e.g. `Bash(gh *)`, `Bash(git push *)`) to match what its runs need.
 

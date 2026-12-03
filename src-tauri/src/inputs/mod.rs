@@ -159,12 +159,16 @@ pub async fn ingest(
             state.notify(&source, &line.chars().take(180).collect::<String>());
         }
         if announce && input.forward_telegram {
-            let link = item
+            let buttons = item
                 .url
                 .as_deref()
-                .map(|u| format!("\n{u}"))
+                .map(|u| vec![vec![telegram::Button::link("🔗 Open", u)]])
                 .unwrap_or_default();
-            telegram::broadcast(state, &format!("{source}\n{line}{link}")).await;
+            telegram::broadcast(
+                state,
+                &telegram::Reply::new(format!("{source}\n{line}"), buttons),
+            )
+            .await;
         }
         state.emit("inbox-item", item);
     }

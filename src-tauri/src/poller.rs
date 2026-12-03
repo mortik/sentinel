@@ -83,7 +83,14 @@ async fn notify_needs_you(
             let title = format!("{why}: {}#{}", item.repo, item.number);
             let body = format!("{} (by {})", item.title, item.author);
             state.notify(&title, &body);
-            telegram::broadcast(state, &format!("{title}\n{body}\n{}", item.url)).await;
+            telegram::broadcast(
+                state,
+                &telegram::Reply::new(
+                    format!("{title}\n{body}"),
+                    vec![vec![telegram::Button::link("🔗 Open", &item.url)]],
+                ),
+            )
+            .await;
             state.emit("new-item", item.clone());
         }
     }

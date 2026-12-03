@@ -861,11 +861,13 @@ async fn deliver(state: &Shared, run: &Run) {
         if !matches!(run.source, Source::Telegram { .. }) {
             telegram::broadcast(
                 state,
-                &format!(
-                    "Run {} needs approval — {location}\nBlocked: {}\n\nAllow and continue: /allow {}",
-                    run.id,
-                    blocked.join(", "),
-                    run.id
+                &telegram::Reply::new(
+                    format!(
+                        "Run {} needs approval — {location}\nBlocked: {}",
+                        run.id,
+                        blocked.join(", "),
+                    ),
+                    telegram::run_buttons(run),
                 ),
             )
             .await;
@@ -896,16 +898,13 @@ async fn deliver(state: &Shared, run: &Run) {
             }
         }
         Source::Telegram { chat_id } => {
-            let allow = if blocked.is_empty() {
-                String::new()
-            } else {
-                format!("\nAllow the blocked calls and continue: /allow {}", run.id)
-            };
-            let text = format!(
-                "Run {} {} — {location}\n\n{result}\n\nReply: /reply {} <text>{allow}",
-                run.id, run.status, run.id
-            );
-            telegram::send(state, *chat_id, &text).await;
+            let text = format!("Run {} {} — {location}\n\n{result}", run.id, run.status);
+            telegram::send(
+                state,
+                *chat_id,
+                &telegram::Reply::new(text, telegram::run_buttons(run)),
+            )
+            .await;
         }
         Source::Dashboard => {}
     }
