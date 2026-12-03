@@ -134,8 +134,10 @@ onUnmounted(() => unlisten.forEach((u) => u()));
         <span class="hud-label">{{ unreadTotal }} unread · {{ items.length }} {{ showDone ? "total" : "open" }}</span>
       </div>
       <span class="spacer" />
-      <label class="check"><input v-model="showDone" type="checkbox" /> Show done</label>
-      <button :disabled="!visible.some((i) => !i.read)" @click="markAllRead">Mark all read</button>
+      <div class="head-actions">
+        <label class="check"><input v-model="showDone" type="checkbox" /> Show done</label>
+        <button :disabled="!visible.some((i) => !i.read)" @click="markAllRead">Mark all read</button>
+      </div>
     </header>
 
     <div class="filters">
@@ -241,6 +243,12 @@ h1 {
   color: var(--accent);
   margin-right: 10px;
   font-size: 0.8em;
+}
+
+.head-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
 }
 
 .check {

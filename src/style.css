@@ -333,6 +333,19 @@ input[type="radio"] {
   accent-color: var(--accent);
 }
 
+/* Toggling quickly would otherwise select the label text. */
+label:has(> input[type="checkbox"]),
+label:has(> input[type="radio"]),
+button {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+label:has(> input[type="checkbox"]),
+label:has(> input[type="radio"]) {
+  cursor: pointer;
+}
+
 textarea {
   resize: vertical;
   min-height: 70px;
