@@ -14,6 +14,7 @@ import {
   timeAgo,
   type AppsignalApp,
   type ClaudeAccount,
+  type GithubStatus,
   type Config,
   type Input,
   type InputStatus,
@@ -72,6 +73,32 @@ onMounted(async () => {
   unlistenStatus = await on<[string, InputStatus]>("input-status", ([id, st]) => (statuses[id] = st));
 });
 onUnmounted(() => unlistenStatus?.());
+
+const github = ref<GithubStatus | null>(null);
+const checkingGithub = ref(false);
+
+async function checkGithub() {
+  checkingGithub.value = true;
+  try {
+    github.value = await api.githubStatus();
+  } finally {
+    checkingGithub.value = false;
+  }
+}
+onMounted(checkGithub);
+
+function clock(unix: number) {
+  return new Date(unix * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+const githubRate = computed(() => {
+  const h = github.value?.health;
+  if (!h || h.rateRemaining == null || h.rateLimit == null) return null;
+  const blocked = h.blockedUntil && h.blockedUntil * 1000 > Date.now();
+  if (blocked) return { low: true, text: `rate limited until ${clock(h.blockedUntil!)}` };
+  const reset = h.rateReset ? ` · resets ${clock(h.rateReset)}` : "";
+  return { low: h.rateRemaining < h.rateLimit * 0.1, text: `${h.rateRemaining}/${h.rateLimit} requests left${reset}` };
+});
 
 const newParam = reactive<Record<string, string>>({});
 
@@ -268,6 +295,7 @@ async function save() {
     Object.assign(draft, saved);
     emit("saved", saved);
     message.value = { ok: true, text: "Saved." };
+    checkGithub();
   } catch (e) {
     message.value = { ok: false, text: String(e) };
   } finally {
@@ -312,6 +340,29 @@ async function save() {
         GitHub token
         <input v-model="draft.githubToken" type="password" placeholder="Leave empty to use `gh auth token`" />
       </label>
+      <div class="github">
+        <div v-if="!github" class="status muted"><span class="dot" /> Checking GitHub…</div>
+        <div v-else-if="github.error" class="status bad"><span class="dot" /> {{ github.error }}</div>
+        <template v-else>
+          <div class="status">
+            <span class="dot" /> Signed in as {{ github.login }} via
+            {{ github.source === "settings" ? "the token above" : "`gh auth token`" }}
+          </div>
+          <div v-if="github.missingScopes.length" class="status bad">
+            <span class="dot" />
+            <span>
+              Missing scope{{ github.missingScopes.length > 1 ? "s" : "" }} {{ github.missingScopes.join(", ") }}:
+              <code v-if="github.source === 'gh'">gh auth refresh -s {{ github.missingScopes.join(",") }}</code>
+              <template v-else>add {{ github.missingScopes.length > 1 ? "them" : "it" }} to the token on GitHub</template>
+            </span>
+          </div>
+          <div v-else-if="github.health?.scopes === null" class="status muted">
+            <span class="dot" /> Fine-grained token: scopes can't be checked
+          </div>
+          <div v-if="githubRate" class="status" :class="{ bad: githubRate.low }"><span class="dot" /> {{ githubRate.text }}</div>
+        </template>
+        <button class="check-btn" :disabled="checkingGithub" @click="checkGithub">{{ checkingGithub ? "Checking…" : "Check" }}</button>
+      </div>
       <div class="cols">
         <label>
           Claude CLI
@@ -1084,6 +1135,26 @@ label.check {
 
 .status.bad {
   color: var(--bad);
+}
+
+.status.muted {
+  color: var(--muted);
+}
+
+.github {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+}
+
+.github code {
+  font-size: inherit;
+}
+
+.check-btn {
+  font-size: 10.5px;
+  padding: 1px 8px;
 }
 
 .status .dot {

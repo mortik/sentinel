@@ -6,6 +6,13 @@ use std::sync::{Arc, Mutex, RwLock};
 
 const API: &str = "https://api.github.com";
 
+/// Classic OAuth scopes the dashboard needs, each with the scopes that imply it.
+const REQUIRED_SCOPES: &[(&str, &[&str])] = &[
+    ("repo", &["repo"]),
+    ("read:org", &["read:org", "write:org", "admin:org"]),
+    ("read:project", &["read:project", "project"]),
+];
+
 #[derive(Clone)]
 pub struct Gh {
     http: reqwest::Client,
@@ -23,6 +30,29 @@ pub struct Health {
     pub rate_limit: Option<i64>,
     pub rate_reset: Option<i64>,
     pub blocked_until: Option<i64>,
+}
+
+impl Health {
+    pub fn missing_scopes(&self) -> Vec<String> {
+        let Some(have) = &self.scopes else {
+            return Vec::new();
+        };
+        REQUIRED_SCOPES
+            .iter()
+            .filter(|(_, any)| !any.iter().any(|s| have.iter().any(|h| h == s)))
+            .map(|(name, _)| name.to_string())
+            .collect()
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Status {
+    pub source: &'static str,
+    pub login: Option<String>,
+    pub error: Option<String>,
+    pub missing_scopes: Vec<String>,
+    pub health: Option<Health>,
 }
 
 #[derive(Debug, Clone)]
@@ -1259,6 +1289,22 @@ mod tests {
         assert_eq!(scope_in("no list here"), None);
     }
 
+    #[test]
+    fn missing_scopes_honour_implying_scopes() {
+        let health = |scopes: &[&str]| Health {
+            scopes: Some(scopes.iter().map(|s| s.to_string()).collect()),
+            ..Health::default()
+        };
+        assert_eq!(
+            health(&["repo", "admin:org", "project"]).missing_scopes(),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            health(&["repo", "read:org"]).missing_scopes(),
+            vec!["read:project"]
+        );
+        assert!(Health::default().missing_scopes().is_empty());
+    }
 
     #[tokio::test]
     #[ignore = "hits the live GitHub API"]

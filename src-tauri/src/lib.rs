@@ -49,6 +49,11 @@ async fn get_viewer(state: State<'_, Shared>) -> CmdResult<String> {
 }
 
 #[tauri::command]
+async fn github_status(state: State<'_, Shared>) -> CmdResult<github::Status> {
+    Ok(state.github_status().await)
+}
+
+#[tauri::command]
 async fn get_overview(state: State<'_, Shared>, target_id: String) -> CmdResult<Overview> {
     let target = state.require_target(&target_id).map_err(err)?;
     let gh = state.gh().await.map_err(|e| format!("{e:#}"))?;
@@ -408,6 +413,7 @@ pub fn run() {
             save_config,
             set_theme,
             get_viewer,
+            github_status,
             get_overview,
             owner_meta,
             get_releases,

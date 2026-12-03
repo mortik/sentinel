@@ -242,6 +242,22 @@ export interface ErrorIncident {
   url: string | null;
 }
 
+export interface GithubHealth {
+  scopes: string[] | null;
+  rateRemaining: number | null;
+  rateLimit: number | null;
+  rateReset: number | null;
+  blockedUntil: number | null;
+}
+
+export interface GithubStatus {
+  source: "settings" | "gh";
+  login: string | null;
+  error: string | null;
+  missingScopes: string[];
+  health: GithubHealth | null;
+}
+
 export interface AppsignalApp {
   id: string;
   name: string;
@@ -316,6 +332,7 @@ export const api = {
   saveConfig: (config: Config) => invoke<Config>("save_config", { config }),
   setTheme: (theme: string) => invoke<void>("set_theme", { theme }),
   getViewer: () => invoke<string>("get_viewer"),
+  githubStatus: () => invoke<GithubStatus>("github_status"),
   getOverview: (targetId: string) => invoke<Overview>("get_overview", { targetId }),
   getDependabot: (targetId: string) => invoke<Item[]>("get_dependabot", { targetId }),
   getReleases: (targetId: string) => invoke<RepoReleases[]>("get_releases", { targetId }),

@@ -105,6 +105,44 @@ impl AppState {
         Ok(self.client().await?.1)
     }
 
+    /// Checks the link with a fresh request, so scopes and limits are current.
+    pub async fn github_status(&self) -> github::Status {
+        let source = if self
+            .config()
+            .github_token
+            .is_some_and(|t| !t.trim().is_empty())
+        {
+            "settings"
+        } else {
+            "gh"
+        };
+        let checked = async {
+            let gh = self.gh().await?;
+            let login = gh.viewer().await?;
+            anyhow::Ok((gh, login))
+        }
+        .await;
+        match checked {
+            Ok((gh, login)) => {
+                let health = gh.health();
+                github::Status {
+                    source,
+                    login: Some(login),
+                    error: None,
+                    missing_scopes: health.missing_scopes(),
+                    health: Some(health),
+                }
+            }
+            Err(e) => github::Status {
+                source,
+                login: None,
+                error: Some(format!("{e:#}")),
+                missing_scopes: Vec::new(),
+                health: None,
+            },
+        }
+    }
+
     pub async fn gh_token(&self) -> Result<String> {
         github::resolve_token(self.config().github_token.as_deref()).await
     }
