@@ -1,4 +1,5 @@
 mod appsignal;
+mod claude;
 mod config;
 mod db;
 mod github;
@@ -346,30 +347,20 @@ fn poll_now(state: State<'_, Shared>) {
     state.poke.notify_one();
 }
 
-/// `claude auth status --json` for the given config dir.
 #[tauri::command]
 async fn claude_account(state: State<'_, Shared>, config_dir: Option<String>) -> CmdResult<Value> {
-    let mut cmd = tokio::process::Command::new(state.config().claude_bin);
-    cmd.args(["auth", "status", "--json"]);
-    if let Some(dir) = config_dir.filter(|d| !d.trim().is_empty()) {
-        cmd.env("CLAUDE_CONFIG_DIR", config::expand_home(&dir));
-    }
-    let out = cmd.output().await.map_err(err)?;
-    serde_json::from_slice(&out.stdout)
-        .map_err(|_| String::from_utf8_lossy(&out.stderr).trim().to_string())
+    let dir = config_dir.as_deref().and_then(claude::expand);
+    claude::auth_status(&state.config().claude_bin, dir.as_deref())
+        .await
+        .map_err(err)
 }
 
 #[tauri::command]
 fn login_command(state: State<'_, Shared>, config_dir: String) -> String {
-    let bin = state.config().claude_bin;
-    let dir = config::expand_home(&config_dir)
-        .to_string_lossy()
-        .to_string();
-    if cfg!(windows) {
-        format!("$env:CLAUDE_CONFIG_DIR=\"{dir}\"; {bin} auth login")
-    } else {
-        format!("CLAUDE_CONFIG_DIR=\"{dir}\" {bin} auth login")
-    }
+    claude::login_command(
+        &state.config().claude_bin,
+        claude::expand(&config_dir).as_deref(),
+    )
 }
 
 /// GUI launches on macOS/Linux get a minimal PATH; borrow the login shell's so

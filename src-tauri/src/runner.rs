@@ -588,6 +588,17 @@ async fn execute(
     follow_up: Option<String>,
     mut stop_rx: oneshot::Receiver<()>,
 ) -> Result<()> {
+    let sector = if target.label.is_empty() {
+        &target.scope
+    } else {
+        &target.label
+    };
+    crate::claude::ensure_logged_in(
+        &state.config().claude_bin,
+        target.claude_dir().as_deref(),
+        sector,
+    )
+    .await?;
     let token = state.gh_token().await?;
     let dir = prepare_worktree(state, target, run, &token, false).await?;
     run.worktree = Some(dir.to_string_lossy().to_string());
