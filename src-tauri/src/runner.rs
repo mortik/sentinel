@@ -99,6 +99,40 @@ async fn git(dir: &Path, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
+/// Gives a spawned git, gh or claude the Sentinel token and routes GitHub git
+/// traffic over HTTPS with gh as credential helper. A checkout cloned over SSH
+/// otherwise needs the SSH agent, which a GUI app often cannot reach or which
+/// wants an approval nobody is there to give.
+fn github_auth(cmd: &mut Command, token: &str) {
+    let config = [
+        ("url.https://github.com/.insteadOf", "git@github.com:"),
+        ("url.https://github.com/.insteadOf", "ssh://git@github.com/"),
+        ("credential.https://github.com.helper", ""),
+        (
+            "credential.https://github.com.helper",
+            "!gh auth git-credential",
+        ),
+    ];
+    cmd.env("GH_TOKEN", token)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_CONFIG_COUNT", config.len().to_string());
+    for (i, (key, value)) in config.iter().enumerate() {
+        cmd.env(format!("GIT_CONFIG_KEY_{i}"), key)
+            .env(format!("GIT_CONFIG_VALUE_{i}"), value);
+    }
+}
+
+async fn git_fetch(dir: &Path, token: &str) -> Result<()> {
+    let mut cmd = Command::new("git");
+    cmd.current_dir(dir).args(["fetch", "--quiet", "origin"]);
+    github_auth(&mut cmd, token);
+    let out = cmd.output().await.context("running git fetch")?;
+    if !out.status.success() {
+        bail!("git fetch: {}", String::from_utf8_lossy(&out.stderr).trim());
+    }
+    Ok(())
+}
+
 /// The PR's head branch, or None when the number is an issue.
 async fn pr_head(state: &Shared, repo: &str, number: i64) -> Option<String> {
     let gh = state.gh().await.ok()?;
@@ -199,7 +233,9 @@ async fn prepare_worktree(
         }
         let _ = git(&base, &["worktree", "prune"]).await;
     }
-    let _ = git(&base, &["fetch", "--quiet", "origin"]).await;
+    if let Err(e) = git_fetch(&base, token).await {
+        log(state, &run.id, "error", &format!("{e:#}"));
+    }
     let start = if git(&base, &["rev-parse", "--verify", "--quiet", "origin/HEAD"])
         .await
         .is_ok()
@@ -213,11 +249,9 @@ async fn prepare_worktree(
             git(&base, &["worktree", "add", "--detach", &path_s, start]).await?;
             let checkout_pr = |branch: Option<String>| {
                 let mut cmd = Command::new("gh");
-                cmd.current_dir(&path).env("GH_TOKEN", token).args([
-                    "pr",
-                    "checkout",
-                    &n.to_string(),
-                ]);
+                github_auth(&mut cmd, token);
+                cmd.current_dir(&path)
+                    .args(["pr", "checkout", &n.to_string()]);
                 if let Some(b) = branch {
                     cmd.args(["--branch", &b]);
                 }
@@ -318,13 +352,8 @@ async fn run_hook(state: &Shared, run_id: &str, dir: &Path, command: &str, token
         c.args(["-l", "-c", command]);
         c
     };
-    match cmd
-        .current_dir(dir)
-        .env("GH_TOKEN", token)
-        .stdin(Stdio::null())
-        .output()
-        .await
-    {
+    github_auth(&mut cmd, token);
+    match cmd.current_dir(dir).stdin(Stdio::null()).output().await {
         Ok(out) => {
             let mut text = String::from_utf8_lossy(&out.stdout).to_string();
             text.push_str(&String::from_utf8_lossy(&out.stderr));
@@ -621,11 +650,11 @@ async fn execute(
         .args(["--output-format", "stream-json", "--verbose"])
         .args(["--permission-mode", &target.permission_mode])
         .args(["--append-system-prompt", &system_prompt(run)])
-        .env("GH_TOKEN", &token)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
+    github_auth(&mut cmd, &token);
     if !target.allowed_tools.is_empty() {
         cmd.arg("--allowedTools").args(&target.allowed_tools);
     }
@@ -886,6 +915,20 @@ async fn deliver(state: &Shared, run: &Run) {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[tokio::test]
+    async fn github_auth_rewrites_ssh_remotes_to_https() {
+        for remote in ["git@github.com:a/b.git", "ssh://git@github.com/a/b.git"] {
+            let mut cmd = Command::new("git");
+            cmd.args(["ls-remote", "--get-url", remote]);
+            github_auth(&mut cmd, "t");
+            let out = cmd.output().await.unwrap();
+            assert_eq!(
+                String::from_utf8_lossy(&out.stdout).trim(),
+                "https://github.com/a/b.git"
+            );
+        }
+    }
 
     #[test]
     fn rules_for_bash() {
