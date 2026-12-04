@@ -605,6 +605,10 @@ fn system_prompt(run: &Run) -> String {
         Source::GithubComment { .. } => "posted as a GitHub comment on the issue/PR",
         Source::Telegram { .. } => "sent as a Telegram message",
         Source::Dashboard => "shown in the dashboard",
+        Source::Schedule { telegram: true, .. } => {
+            "sent to Telegram as a scheduled report, so lead with what matters most"
+        }
+        Source::Schedule { .. } => "shown in the dashboard as a scheduled report",
     };
     format!(
         "You are running unattended, started from Sentinel. Nobody can answer questions during the run, \
@@ -614,6 +618,19 @@ fn system_prompt(run: &Run) -> String {
          `git push origin HEAD:<upstream branch>`. \
          End with a concise markdown summary of what you did or found; it will be {reply_to}."
     )
+}
+
+/// Scheduled runs are read-only unless their schedule names a mode.
+fn permission_mode(target: &Target, run: &Run) -> String {
+    match &run.source {
+        Source::Schedule {
+            permission_mode, ..
+        } => permission_mode
+            .clone()
+            .filter(|m| !m.trim().is_empty())
+            .unwrap_or_else(|| "plan".into()),
+        _ => target.permission_mode.clone(),
+    }
 }
 
 /// A new session on an issue or PR gets told where it is.
@@ -695,7 +712,7 @@ async fn execute(
         .arg("-p")
         .arg(&prompt)
         .args(["--output-format", "stream-json", "--verbose"])
-        .args(["--permission-mode", &target.permission_mode])
+        .args(["--permission-mode", &permission_mode(target, run)])
         .args(["--append-system-prompt", &system_prompt(run)])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -889,12 +906,17 @@ async fn deliver(state: &Shared, run: &Run) {
         None => run.repo.clone(),
     };
     let blocked: Vec<&str> = run.denials.iter().map(|d| d.rule.as_str()).collect();
-    if blocked.is_empty() {
+    if let Source::Schedule { name, notify, .. } = &run.source {
+        if *notify && blocked.is_empty() {
+            state.notify(&format!("{name} — {}", run.status), &truncate(&result, 180));
+        }
+    } else if blocked.is_empty() {
         state.notify(
             &format!("Claude run {} — {location}", run.status),
             &truncate(&result, 180),
         );
-    } else {
+    }
+    if !blocked.is_empty() {
         // The ordinary summary would cut the blocked calls off at its end.
         state.notify(
             &format!("Claude run needs approval — {location}"),
@@ -954,7 +976,19 @@ async fn deliver(state: &Shared, run: &Run) {
             )
             .await;
         }
-        Source::Dashboard => {}
+        Source::Schedule {
+            name,
+            telegram: true,
+            ..
+        } => {
+            let text = format!("🗓 {name} — {}\n\n{result}", run.status);
+            telegram::broadcast(
+                state,
+                &telegram::Reply::new(text, telegram::run_buttons(run)),
+            )
+            .await;
+        }
+        Source::Schedule { .. } | Source::Dashboard => {}
     }
 }
 

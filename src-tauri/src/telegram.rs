@@ -13,6 +13,8 @@ const HELP: &str = "Commands:
 /stop <run-id> — stop a running run
 /allow <run-id> — allow a run's blocked tool calls and continue it
 Reply to a run's message to continue it, or use its buttons
+/schedules — scheduled runs and when they run next
+/schedule <name> — run a schedule now
 /targets — configured targets
 /todo <text> — add a todo
 /todos — open todos
@@ -297,6 +299,65 @@ async fn handle(state: &Shared, chat: i64, text: &str) -> Reply {
                 Button::command("☑️ Todos", "/todos"),
             ]],
         ),
+        "/schedules" => {
+            let cfg = state.config();
+            if cfg.schedules.is_empty() {
+                "No schedules. Add them in Sentinel → Schedules.".into()
+            } else {
+                let status = crate::scheduler::status(state);
+                Reply::new(
+                    cfg.schedules
+                        .iter()
+                        .map(|s| {
+                            let next = status
+                                .get(&s.id)
+                                .and_then(|st| st.next_at.as_deref())
+                                .and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok())
+                                .map(|t| {
+                                    t.with_timezone(&chrono::Local)
+                                        .format("%a %H:%M")
+                                        .to_string()
+                                });
+                            format!(
+                                "• {}{}",
+                                s.name,
+                                match (s.enabled, next) {
+                                    (false, _) => " — paused".to_string(),
+                                    (true, Some(n)) => format!(" — next {n}"),
+                                    (true, None) => String::new(),
+                                }
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n"),
+                    cfg.schedules
+                        .iter()
+                        .take(8)
+                        .map(|s| {
+                            vec![Button::command(
+                                &format!("▶️ {}", s.name),
+                                format!("/schedule {}", s.name),
+                            )]
+                        })
+                        .collect(),
+                )
+            }
+        }
+        "/schedule" => {
+            let wanted = rest.to_lowercase();
+            match state
+                .config()
+                .schedules
+                .into_iter()
+                .find(|s| !wanted.is_empty() && s.name.to_lowercase() == wanted)
+            {
+                Some(s) => match crate::scheduler::start(state, &s).await {
+                    Ok(run) => format!("Started {} as run {}.", s.name, run.id).into(),
+                    Err(e) => format!("Could not start {}: {e:#}", s.name).into(),
+                },
+                None => "Usage: /schedule <name> (see /schedules)".into(),
+            }
+        }
         "/targets" => state
             .config()
             .targets

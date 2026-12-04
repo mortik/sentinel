@@ -4,6 +4,7 @@ import type { UnlistenFn } from "@tauri-apps/api/event";
 import { api, on, type Config, type InputStatus, type Run } from "./api";
 import OverviewView from "./components/OverviewView.vue";
 import RunsView from "./components/RunsView.vue";
+import SchedulesView from "./components/SchedulesView.vue";
 import SettingsView from "./components/SettingsView.vue";
 import InboxView from "./components/InboxView.vue";
 import TodoPanel from "./components/TodoPanel.vue";
@@ -12,7 +13,7 @@ import DependabotView from "./components/DependabotView.vue";
 import SentinelLogo from "./components/SentinelLogo.vue";
 import { applyTheme } from "./theme";
 
-type View = { kind: "target"; id: string } | { kind: "inbox" } | { kind: "todos" } | { kind: "releases" } | { kind: "dependabot" } | { kind: "runs" } | { kind: "settings" };
+type View = { kind: "target"; id: string } | { kind: "inbox" } | { kind: "todos" } | { kind: "releases" } | { kind: "dependabot" } | { kind: "runs" } | { kind: "schedules" } | { kind: "settings" };
 
 const config = ref<Config | null>(null);
 const viewer = ref<string | null>(null);
@@ -151,6 +152,9 @@ onUnmounted(() => unlisten.forEach((u) => u()));
           <span class="nav-text">Runs</span>
           <span v-if="runningCount" class="badge info">{{ runningCount }} active</span>
         </button>
+        <button class="nav-item" :class="{ active: view.kind === 'schedules' }" @click="view = { kind: 'schedules' }">
+          <span class="nav-text">Schedules</span>
+        </button>
         <button class="nav-item" :class="{ active: view.kind === 'settings' }" @click="view = { kind: 'settings' }">
           <span class="nav-text">Settings</span>
         </button>
@@ -203,6 +207,13 @@ onUnmounted(() => unlisten.forEach((u) => u()));
         v-model:selected="selectedRunId"
         :runs="runs"
         :config="config"
+      />
+      <SchedulesView
+        v-else-if="view.kind === 'schedules' && config"
+        :config="config"
+        @saved="onSaved"
+        @run-started="openRun"
+        @open-run="(id) => { selectedRunId = id; view = { kind: 'runs' }; }"
       />
       <SettingsView v-else-if="view.kind === 'settings' && config" :config="config" @saved="onSaved" />
     </main>

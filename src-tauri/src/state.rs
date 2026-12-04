@@ -182,3 +182,33 @@ impl AppState {
             .ok_or_else(|| anyhow!("unknown target {id}"))
     }
 }
+
+/// A sector's dashboard: its GitHub sections plus AppSignal errors when an
+/// AppSignal input is linked.
+pub async fn sector_overview(state: &Shared, target: &Target) -> Result<crate::github::Overview> {
+    let gh = state.gh().await?;
+    let feed = target.appsignal_input_id.as_deref().and_then(|id| {
+        state
+            .config()
+            .inputs
+            .into_iter()
+            .find(|i| i.id == id)
+            .and_then(|i| match i.source {
+                config::InputSource::Feed(f) => Some(f),
+                _ => None,
+            })
+    });
+    let (overview, errors) = tokio::join!(gh.overview(target), async {
+        match &feed {
+            Some(f) => Some(crate::appsignal::app_errors(f, target.appsignal_scope).await),
+            None => None,
+        }
+    });
+    let mut overview = overview?;
+    match errors {
+        Some(Ok(errors)) => overview.errors = Some(errors),
+        Some(Err(e)) => overview.errors_error = Some(format!("{e:#}")),
+        None => {}
+    }
+    Ok(overview)
+}

@@ -6,6 +6,7 @@ mod github;
 mod inputs;
 mod poller;
 mod runner;
+mod scheduler;
 mod state;
 mod telegram;
 mod terminal;
@@ -57,31 +58,9 @@ async fn github_status(state: State<'_, Shared>) -> CmdResult<github::Status> {
 #[tauri::command]
 async fn get_overview(state: State<'_, Shared>, target_id: String) -> CmdResult<Overview> {
     let target = state.require_target(&target_id).map_err(err)?;
-    let gh = state.gh().await.map_err(|e| format!("{e:#}"))?;
-    let feed = target.appsignal_input_id.as_deref().and_then(|id| {
-        state
-            .config()
-            .inputs
-            .into_iter()
-            .find(|i| i.id == id)
-            .and_then(|i| match i.source {
-                config::InputSource::Feed(f) => Some(f),
-                _ => None,
-            })
-    });
-    let (overview, errors) = tokio::join!(gh.overview(&target), async {
-        match &feed {
-            Some(f) => Some(appsignal::app_errors(f, target.appsignal_scope).await),
-            None => None,
-        }
-    });
-    let mut overview = overview.map_err(|e| format!("{e:#}"))?;
-    match errors {
-        Some(Ok(errors)) => overview.errors = Some(errors),
-        Some(Err(e)) => overview.errors_error = Some(format!("{e:#}")),
-        None => {}
-    }
-    Ok(overview)
+    state::sector_overview(state.inner(), &target)
+        .await
+        .map_err(err)
 }
 
 #[tauri::command]
@@ -93,6 +72,26 @@ async fn owner_meta(state: State<'_, Shared>, owner: String) -> CmdResult<github
 #[tauri::command]
 fn list_inbox(state: State<'_, Shared>, include_done: bool) -> CmdResult<Vec<InboxItem>> {
     state.db.list_inbox(include_done, 500).map_err(err)
+}
+
+#[tauri::command]
+fn schedule_status(
+    state: State<'_, Shared>,
+) -> std::collections::HashMap<String, scheduler::ScheduleStatus> {
+    scheduler::status(state.inner())
+}
+
+#[tauri::command]
+async fn run_schedule(state: State<'_, Shared>, id: String) -> CmdResult<Run> {
+    let schedule = state
+        .config()
+        .schedules
+        .into_iter()
+        .find(|s| s.id == id)
+        .ok_or("unknown schedule")?;
+    scheduler::start(state.inner(), &schedule)
+        .await
+        .map_err(err)
 }
 
 #[tauri::command]
@@ -411,6 +410,7 @@ pub fn run() {
             app.manage(state.clone());
             tauri::async_runtime::spawn(poller::run_loop(state.clone()));
             tauri::async_runtime::spawn(inputs::run_loop(state.clone()));
+            tauri::async_runtime::spawn(scheduler::run_loop(state.clone()));
             tauri::async_runtime::spawn(telegram::run_loop(state));
             Ok(())
         })
@@ -439,6 +439,8 @@ pub fn run() {
             promote_todo,
             set_inbox_state,
             inbox_context,
+            schedule_status,
+            run_schedule,
             input_status,
             test_input,
             appsignal_apps,

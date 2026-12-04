@@ -44,8 +44,21 @@ pub struct Denial {
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Source {
     Dashboard,
-    GithubComment { comment_url: String, author: String },
-    Telegram { chat_id: i64 },
+    GithubComment {
+        comment_url: String,
+        author: String,
+    },
+    Telegram {
+        chat_id: i64,
+    },
+    Schedule {
+        schedule_id: String,
+        name: String,
+        /// None runs read-only.
+        permission_mode: Option<String>,
+        telegram: bool,
+        notify: bool,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

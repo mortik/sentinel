@@ -51,6 +51,8 @@ function sourceText(r: Run) {
       return `GitHub comment by ${r.source.author}`;
     case "telegram":
       return "Telegram";
+    case "schedule":
+      return `Schedule: ${r.source.name}`;
     default:
       return "Dashboard";
   }

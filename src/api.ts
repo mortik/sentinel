@@ -68,6 +68,7 @@ export interface Config {
   telegram: TelegramConfig;
   targets: Target[];
   inputs: Input[];
+  schedules: Schedule[];
 }
 
 export interface SlackSource {
@@ -307,7 +308,8 @@ export interface NextRelease {
 export type Source =
   | { kind: "dashboard" }
   | { kind: "githubComment"; commentUrl: string; author: string }
-  | { kind: "telegram"; chatId: number };
+  | { kind: "telegram"; chatId: number }
+  | { kind: "schedule"; scheduleId: string; name: string; permissionMode: string | null; telegram: boolean; notify: boolean };
 
 export interface Run {
   id: string;
@@ -357,6 +359,8 @@ export const api = {
   listRuns: () => invoke<Run[]>("list_runs"),
   listInbox: (includeDone: boolean) => invoke<InboxItem[]>("list_inbox", { includeDone }),
   inboxContext: (id: string) => invoke<string>("inbox_context", { id }),
+  scheduleStatus: () => invoke<Record<string, ScheduleStatus>>("schedule_status"),
+  runSchedule: (id: string) => invoke<Run>("run_schedule", { id }),
   setInboxState: (ids: string[], state: { read?: boolean; done?: boolean }) =>
     invoke<void>("set_inbox_state", { ids, read: state.read ?? null, done: state.done ?? null }),
   listTodos: (includeDone: boolean) => invoke<Todo[]>("list_todos", { includeDone }),
@@ -558,3 +562,94 @@ export function mergeBadge(i: { autoMerge?: string | null; mergeQueue?: { positi
     return { cls: "info", text: "auto-merge", title: `Merges (${i.autoMerge.toLowerCase()}) once requirements pass` };
   return null;
 }
+
+export interface Schedule {
+  id: string;
+  name: string;
+  enabled: boolean;
+  targetId: string;
+  repo: string;
+  prompt: string;
+  every: "day" | "week" | "hours";
+  /** Local time, HH:MM. */
+  time: string;
+  /** 0 = Monday. */
+  days: number[];
+  everyHours: number;
+  /** null = read-only (plan). */
+  permissionMode: string | null;
+  includeOverview: boolean;
+  telegram: boolean;
+  notify: boolean;
+}
+
+export interface ScheduleStatus {
+  lastRunAt: string | null;
+  lastRunId: string | null;
+  nextAt: string | null;
+}
+
+export function newSchedule(targetId: string): Schedule {
+  return {
+    id: crypto.randomUUID(),
+    name: "",
+    enabled: true,
+    targetId,
+    repo: "",
+    prompt: "",
+    every: "day",
+    time: "08:00",
+    days: [0],
+    everyHours: 24,
+    permissionMode: null,
+    includeOverview: true,
+    telegram: true,
+    notify: true,
+  };
+}
+
+export const scheduleTemplates: { key: string; label: string; make: (s: Schedule, config: Config) => Schedule }[] = [
+  {
+    key: "daily",
+    label: "Daily summary",
+    make: (s) => ({
+      ...s,
+      name: "Daily summary",
+      every: "day",
+      time: "08:00",
+      includeOverview: true,
+      prompt:
+        "Write my daily summary from the sector data below and what changed in the last 24 hours (use `gh` for merged PRs and failed CI runs since yesterday). Cover: what needs me today (reviews, mentions, assignments), my PRs and whether they can merge, CI failures, new errors since the deploy, and new feedback. Keep it short, group by urgency and end with the three things I should do first.",
+    }),
+  },
+  {
+    key: "weekly",
+    label: "Weekly report",
+    make: (s) => ({
+      ...s,
+      name: "Weekly report",
+      every: "week",
+      days: [0],
+      time: "09:00",
+      includeOverview: true,
+      prompt:
+        "Write a weekly report for the last 7 days: what shipped (releases and merged PRs, via `gh`), open work and its state, PRs and issues with no activity for a week, error trends, feedback themes, and anything that needs a decision. Keep it skimmable with short sections.",
+    }),
+  },
+  {
+    key: "deps",
+    label: "Dependency check",
+    make: (s, config) => ({
+      ...s,
+      name: "Dependency check",
+      every: "week",
+      days: [0],
+      time: "07:00",
+      includeOverview: false,
+      // Merging updates needs more than read-only.
+      permissionMode: config.targets.find((t) => t.id === s.targetId)?.permissionMode ?? "acceptEdits",
+      prompt: config.dependabotCommand || "/deps",
+    }),
+  },
+  { key: "blank", label: "Blank prompt", make: (s) => ({ ...s, name: "New schedule" }) },
+];

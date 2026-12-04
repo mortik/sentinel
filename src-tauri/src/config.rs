@@ -18,6 +18,61 @@ pub struct Config {
     pub telegram: TelegramConfig,
     pub targets: Vec<Target>,
     pub inputs: Vec<Input>,
+    pub schedules: Vec<Schedule>,
+}
+
+/// A Claude run that starts on its own at set times.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Schedule {
+    pub id: String,
+    pub name: String,
+    pub enabled: bool,
+    pub target_id: String,
+    pub repo: String,
+    pub prompt: String,
+    pub every: Every,
+    /// Local time of day, `HH:MM`, for daily and weekly schedules.
+    pub time: String,
+    /// Weekdays for weekly schedules, 0 = Monday.
+    pub days: Vec<u8>,
+    pub every_hours: u32,
+    /// None runs read-only (`plan`); a mode such as `acceptEdits` lets the
+    /// run change code.
+    pub permission_mode: Option<String>,
+    /// Attach the sector's dashboard data: PRs, reviews, errors, inbox.
+    pub include_overview: bool,
+    pub telegram: bool,
+    pub notify: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Every {
+    Day,
+    Week,
+    Hours,
+}
+
+impl Default for Schedule {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            enabled: true,
+            target_id: String::new(),
+            repo: String::new(),
+            prompt: String::new(),
+            every: Every::Day,
+            time: "08:00".into(),
+            days: vec![0],
+            every_hours: 24,
+            permission_mode: None,
+            include_overview: true,
+            telegram: true,
+            notify: true,
+        }
+    }
 }
 
 impl Default for Config {
@@ -33,6 +88,7 @@ impl Default for Config {
             telegram: TelegramConfig::default(),
             targets: Vec::new(),
             inputs: Vec::new(),
+            schedules: Vec::new(),
         }
     }
 }
