@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.3.0](https://github.com/mortik/sentinel/compare/v0.2.0...v0.3.0) (2026-12-04)
+
+
+### Features
+
+* check the sector's Claude login before a run ([ac298ec](https://github.com/mortik/sentinel/commit/ac298ec1f5acf4b230e1a996c57becfe2d41044f))
+* Claude runs from inbox items get the whole discussion as context ([f867699](https://github.com/mortik/sentinel/commit/f8676992d308fd6653cac74a6280057d38a8030f))
+* feeds track the source's status and mark resolved items done ([8f32b6c](https://github.com/mortik/sentinel/commit/8f32b6cbf480058f1cc8f3c2ac33b57be471fb65))
+* inbox cards on the sector dashboard ([4c30e59](https://github.com/mortik/sentinel/commit/4c30e593ab48f2ac4dcc078603c348871411a06b))
+* inline buttons on Telegram messages ([0c6f005](https://github.com/mortik/sentinel/commit/0c6f0053fce878594070aa94dbe64fcd6eba3a64))
+* notify on the desktop and Telegram only while you are away ([628cdeb](https://github.com/mortik/sentinel/commit/628cdeb179ab75d5e5d9cb5a6f84530c76871687))
+* notify when a run needs approval, with /allow on Telegram ([744e2d5](https://github.com/mortik/sentinel/commit/744e2d542d902d4848885c24eef807ddae5ccb53))
+* notify when your PRs' checks finish green ([f13a330](https://github.com/mortik/sentinel/commit/f13a3301c5ca894d803b88b07cedf3337f47de0b))
+* pause inputs whose credentials are rejected and say how to fix them ([e996b2d](https://github.com/mortik/sentinel/commit/e996b2d6d74899c6b49e973e6b9a34079c1e88cb))
+* pick up a new GitHub token on 401 and explain auth failures ([c327f16](https://github.com/mortik/sentinel/commit/c327f166d5e99700d15308138eebd98eb18262d0))
+* scheduled Claude runs with summary templates and Telegram delivery ([8b79045](https://github.com/mortik/sentinel/commit/8b79045651cbf1408d76e8006b264553644e1f54))
+* show auto-merge and merge queue state on pull requests ([cd75568](https://github.com/mortik/sentinel/commit/cd75568060f773347915cc2a678b8c37e1dd3bdb))
+* show GitHub sign-in, scopes and rate limit in Settings ([a4a8bf6](https://github.com/mortik/sentinel/commit/a4a8bf66b2c99d2be8079f82ba9b6b7a345a7bd2))
+
+
+### Bug Fixes
+
+* clear the GitHub banner after a good scan and show scan errors ([c0c5935](https://github.com/mortik/sentinel/commit/c0c5935c0470825a5e8691538b03ac5c4e2817be))
+* keep toggle labels from selecting text and centre the inbox actions ([a6936cb](https://github.com/mortik/sentinel/commit/a6936cbf1506bc1666a8fc0ffe543369cc406f6a))
+* point an unlinked sector at AppSignal and give empty deploys context ([fce7db4](https://github.com/mortik/sentinel/commit/fce7db42a62fe859084fe604a1abd07c44a35885))
+* route GitHub git traffic over HTTPS with the Sentinel token ([860d61b](https://github.com/mortik/sentinel/commit/860d61b5e9d058d24f50b13cb4b6bbb511794eef))
+* sync package-lock.json to 0.2.0 ([d94c799](https://github.com/mortik/sentinel/commit/d94c79997017db123176599983d69df37121346b))
+* treat a worktree that is already gone as a notice, not an error ([ea7a5b6](https://github.com/mortik/sentinel/commit/ea7a5b6455aef0891cf19289bd6e1b0851ed4695))
+
 ## [0.2.0](https://github.com/mortik/sentinel/compare/v0.1.0...v0.2.0) (2026-12-02)
 
 
