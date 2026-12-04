@@ -70,7 +70,13 @@ async fn notify_needs_you(
         .db
         .kv_get(&key)?
         .and_then(|v| serde_json::from_str(&v).ok());
-    let current = gh.needs_you(target).await?;
+    let (current, mine) = gh.needs_you(target).await?;
+    if target.notify_checks_green {
+        notify_checks_green(state, target, &mine).await?;
+    }
+    if !target.notify_new_items {
+        return Ok(());
+    }
     let now: HashSet<String> = current
         .iter()
         .map(|(why, i)| format!("{why}|{}", i.url))
@@ -98,6 +104,49 @@ async fn notify_needs_you(
     Ok(())
 }
 
+/// Whether checks went from running or failing to all green since the last poll.
+/// A PR seen for the first time, or already green, stays quiet.
+fn turned_green(before: Option<&str>, now: Option<&str>) -> bool {
+    now == Some("SUCCESS") && matches!(before, Some("PENDING" | "EXPECTED" | "FAILURE" | "ERROR"))
+}
+
+async fn notify_checks_green(
+    state: &Shared,
+    target: &crate::config::Target,
+    mine: &[crate::github::Item],
+) -> Result<()> {
+    let key = format!("checks:{}", target.id);
+    let before: std::collections::HashMap<String, String> = state
+        .db
+        .kv_get(&key)?
+        .and_then(|v| serde_json::from_str(&v).ok())
+        .unwrap_or_default();
+    for pr in mine.iter().filter(|i| i.kind == "pr") {
+        if !turned_green(
+            before.get(&pr.url).map(String::as_str),
+            pr.checks.as_deref(),
+        ) {
+            continue;
+        }
+        let title = format!("Checks green: {}#{}", pr.repo, pr.number);
+        state.notify(&title, &pr.title);
+        telegram::broadcast(
+            state,
+            &telegram::Reply::new(
+                format!("✅ {title}\n{}", pr.title),
+                vec![vec![telegram::Button::link("🔗 Open", &pr.url)]],
+            ),
+        )
+        .await;
+    }
+    let now: std::collections::HashMap<&str, &str> = mine
+        .iter()
+        .filter_map(|i| Some((i.url.as_str(), i.checks.as_deref()?)))
+        .collect();
+    state.db.kv_set(&key, &serde_json::to_string(&now)?)?;
+    Ok(())
+}
+
 async fn poll_once(state: &Shared) -> Result<()> {
     let cfg = state.config();
     if cfg.targets.is_empty() {
@@ -108,10 +157,12 @@ async fn poll_once(state: &Shared) -> Result<()> {
     let started = Utc::now();
 
     for target in &cfg.targets {
-        if target.scope.is_empty() || !(target.watch_comments || target.notify_new_items) {
+        if target.scope.is_empty()
+            || !(target.watch_comments || target.notify_new_items || target.notify_checks_green)
+        {
             continue;
         }
-        if target.notify_new_items {
+        if target.notify_new_items || target.notify_checks_green {
             notify_needs_you(state, &gh, target).await?;
         }
         let key = format!("since:{}", target.id);
@@ -185,7 +236,17 @@ async fn poll_once(state: &Shared) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_trigger;
+    use super::{parse_trigger, turned_green};
+
+    #[test]
+    fn only_finished_green_after_running_or_failing_notifies() {
+        assert!(turned_green(Some("PENDING"), Some("SUCCESS")));
+        assert!(turned_green(Some("FAILURE"), Some("SUCCESS")));
+        assert!(!turned_green(None, Some("SUCCESS")));
+        assert!(!turned_green(Some("SUCCESS"), Some("SUCCESS")));
+        assert!(!turned_green(Some("PENDING"), Some("FAILURE")));
+        assert!(!turned_green(Some("PENDING"), None));
+    }
 
     #[test]
     fn trigger_on_first_line() {
