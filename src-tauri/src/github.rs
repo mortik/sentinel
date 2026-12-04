@@ -168,10 +168,23 @@ pub struct Item {
     pub assignees: Vec<String>,
     pub comment_count: i64,
     pub issue_type: Option<String>,
+    /// Merge method when auto-merge is on, e.g. `SQUASH`.
+    #[serde(default)]
+    pub auto_merge: Option<String>,
+    #[serde(default)]
+    pub merge_queue: Option<QueueEntry>,
     #[serde(skip_serializing_if = "Vec::is_empty", default)]
     pub projects: Vec<ProjectStatus>,
     #[serde(skip_serializing_if = "Vec::is_empty", default)]
     pub comments: Vec<Comment>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QueueEntry {
+    pub position: Option<i64>,
+    /// AWAITING_CHECKS, QUEUED, MERGEABLE, UNMERGEABLE or LOCKED.
+    pub state: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -243,6 +256,8 @@ const ITEM_FIELDS: &str = r#"
     assignees(first: 5) { nodes { login } }
     comments { totalCount }
     commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+    autoMergeRequest { mergeMethod }
+    mergeQueueEntry { position state }
   }
   ... on Issue {
     number title url createdAt updatedAt issueType { name }
@@ -388,6 +403,17 @@ fn parse_item(n: &Value) -> Option<Item> {
             .pointer("/issueType/name")
             .and_then(Value::as_str)
             .map(String::from),
+        auto_merge: n
+            .pointer("/autoMergeRequest/mergeMethod")
+            .and_then(Value::as_str)
+            .map(String::from),
+        merge_queue: n
+            .get("mergeQueueEntry")
+            .filter(|e| e.is_object())
+            .map(|e| QueueEntry {
+                position: e.get("position").and_then(Value::as_i64),
+                state: s(e, "/state"),
+            }),
         projects: nodes("/projectItems/nodes")
             .iter()
             .filter_map(|p| {

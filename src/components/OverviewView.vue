@@ -7,6 +7,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   api,
   inboxPresets,
+  mergeBadge,
   on,
   timeAgo,
   type Config,
@@ -396,6 +397,9 @@ onUnmounted(() => unlisten?.());
                 <span v-for="p in i.projects ?? []" :key="p.number" class="badge">{{ p.status ?? "no status" }}</span>
                 <span v-if="reviewBadge(i)" class="badge" :class="reviewBadge(i)!.cls">{{ reviewBadge(i)!.text }}</span>
                 <span v-if="checksBadge(i)" class="badge" :class="checksBadge(i)!.cls">{{ checksBadge(i)!.text }}</span>
+                <span v-if="mergeBadge(i)" class="badge" :class="mergeBadge(i)!.cls" :title="mergeBadge(i)!.title">{{
+                  mergeBadge(i)!.text
+                }}</span>
                 <span v-for="l in i.labels" :key="l.name" class="label" :style="{ '--c': '#' + l.color }">{{ l.name }}</span>
               </div>
             </div>

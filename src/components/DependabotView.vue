@@ -2,7 +2,7 @@
 import { cached } from "../pageCache";
 import { computed, onMounted, ref, watch } from "vue";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { api, timeAgo, type Config, type Item, type Run } from "../api";
+import { api, mergeBadge, timeAgo, type Config, type Item, type Run } from "../api";
 
 const props = defineProps<{ config: Config }>();
 const emit = defineEmits<{ "run-started": [run: Run] }>();
@@ -134,6 +134,9 @@ onMounted(load);
 
         <div v-for="pr in r.prs" :key="pr.url" class="pr row">
           <span v-if="checksBadge(pr)" class="badge" :class="checksBadge(pr)!.cls">{{ checksBadge(pr)!.text }}</span>
+          <span v-if="mergeBadge(pr)" class="badge" :class="mergeBadge(pr)!.cls" :title="mergeBadge(pr)!.title">{{
+            mergeBadge(pr)!.text
+          }}</span>
           <span class="mono muted">#{{ pr.number }}</span>
           <span class="pr-title" role="link" tabindex="0" :title="pr.title" @click="openUrl(pr.url)" @keydown.enter="openUrl(pr.url)">
             {{ pr.title }}

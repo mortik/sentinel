@@ -212,6 +212,8 @@ export interface Item {
   updatedAt: string;
   isDraft: boolean;
   reviewDecision: string | null;
+  autoMerge?: string | null;
+  mergeQueue?: { position: number | null; state: string } | null;
   checks: string | null;
   labels: Label[];
   assignees: string[];
@@ -530,4 +532,27 @@ export function reposOfTarget(target: Target | undefined): string[] {
   if (!target) return [];
   const repos = Object.keys(target.repoPaths);
   return target.scope.includes("/") && !repos.includes(target.scope) ? [target.scope, ...repos] : repos;
+}
+
+/** Merge queue position and state, or that auto-merge is on; a queued PR shows only the queue. */
+export function mergeBadge(i: { autoMerge?: string | null; mergeQueue?: { position: number | null; state: string } | null }) {
+  const q = i.mergeQueue;
+  if (q) {
+    const at = q.position ? ` #${q.position}` : "";
+    switch (q.state) {
+      case "MERGEABLE":
+        return { cls: "ok", text: `merging${at}`, title: "In the merge queue and about to merge" };
+      case "UNMERGEABLE":
+        return { cls: "bad", text: "queue failed", title: "The merge queue could not merge it" };
+      case "LOCKED":
+        return { cls: "warn", text: `queue${at} locked`, title: "Queue entry locked" };
+      case "AWAITING_CHECKS":
+        return { cls: "info", text: `queue${at} · checks`, title: "In the merge queue, waiting for checks" };
+      default:
+        return { cls: "info", text: `queue${at}`, title: "In the merge queue" };
+    }
+  }
+  if (i.autoMerge)
+    return { cls: "info", text: "auto-merge", title: `Merges (${i.autoMerge.toLowerCase()}) once requirements pass` };
+  return null;
 }
