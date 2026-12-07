@@ -318,8 +318,6 @@ pub struct Target {
     pub model: Option<String>,
     pub watch_comments: bool,
     pub notify_new_items: bool,
-    /// Notify when the checks of one of your PRs finish green.
-    pub notify_checks_green: bool,
     /// Custom open-issue sections; when non-empty they replace "Unassigned issues".
     pub views: Vec<IssueView>,
     /// For an org sector: only these `owner/repo`s. Empty = every repo.
@@ -427,7 +425,6 @@ impl Default for Target {
             model: None,
             watch_comments: true,
             notify_new_items: true,
-            notify_checks_green: true,
             views: Vec::new(),
             repos: Vec::new(),
             appsignal_input_id: None,

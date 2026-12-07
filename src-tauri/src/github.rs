@@ -630,14 +630,14 @@ impl Gh {
         Ok(o)
     }
 
-    /// Review requests, unanswered mentions and assigned issues (worth a
-    /// notification when new), and your own open PRs, from one search.
+    /// Review requests, unanswered mentions and assigned issues: worth a
+    /// notification when new.
     pub async fn needs_you(
         &self,
         target: &crate::config::Target,
-    ) -> Result<(Vec<(&'static str, Item)>, Vec<Item>)> {
+    ) -> Result<Vec<(&'static str, Item)>> {
         let o = self.main_sections(&target.search_qualifier()).await?;
-        let waiting = [
+        Ok([
             ("Review requested", o.reviews),
             ("Mentioned", o.mentioned),
             ("Assigned", o.assigned),
@@ -645,13 +645,7 @@ impl Gh {
         .into_iter()
         .flat_map(|(why, items)| items.into_iter().map(move |i| (why, i)))
         .filter(|(_, i)| target.covers(&i.repo))
-        .collect();
-        let mine = o
-            .my_prs
-            .into_iter()
-            .filter(|i| target.covers(&i.repo))
-            .collect();
-        Ok((waiting, mine))
+        .collect())
     }
 
     async fn main_sections(&self, qualifier: &str) -> Result<Overview> {

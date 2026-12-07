@@ -20,7 +20,6 @@ export interface Target {
   model: string | null;
   watchComments: boolean;
   notifyNewItems: boolean;
-  notifyChecksGreen: boolean;
   views: IssueView[];
   repos: string[];
   appsignalInputId: string | null;
@@ -410,7 +409,6 @@ export function newTarget(): Target {
     model: null,
     watchComments: true,
     notifyNewItems: true,
-    notifyChecksGreen: true,
     views: [],
     repos: [],
     appsignalInputId: null,
