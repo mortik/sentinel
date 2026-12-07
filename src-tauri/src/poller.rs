@@ -98,12 +98,73 @@ async fn notify_needs_you(
     Ok(())
 }
 
+/// What a watched PR's poll leads to: notify and stop watching once its
+/// checks are green, stop quietly once it is merged or closed, otherwise wait.
+#[derive(Debug, PartialEq)]
+enum WatchOutcome {
+    Green,
+    Gone,
+    Waiting,
+}
+
+fn watch_outcome(pr_state: &str, checks: Option<&str>) -> WatchOutcome {
+    if pr_state != "OPEN" {
+        WatchOutcome::Gone
+    } else if checks == Some("SUCCESS") {
+        WatchOutcome::Green
+    } else {
+        WatchOutcome::Waiting
+    }
+}
+
+async fn notify_watched_green(state: &Shared, gh: &crate::github::Gh) -> Result<()> {
+    let watched = crate::watch::load(state)?;
+    if watched.is_empty() {
+        return Ok(());
+    }
+    let mut keep = watched.clone();
+    for (url, pr) in &watched {
+        let (pr_state, checks) = match gh.pr_checks(&pr.repo, pr.number).await {
+            Ok(v) => v,
+            Err(e) => {
+                state.emit("poll-error", format!("{}#{}: {e:#}", pr.repo, pr.number));
+                continue;
+            }
+        };
+        match watch_outcome(&pr_state, checks.as_deref()) {
+            WatchOutcome::Waiting => continue,
+            WatchOutcome::Gone => {}
+            WatchOutcome::Green => {
+                let title = format!("Checks green: {}#{}", pr.repo, pr.number);
+                state.notify(&title, &pr.title);
+                telegram::broadcast(
+                    state,
+                    &telegram::Reply::new(
+                        format!("✅ {title}\n{}", pr.title),
+                        vec![vec![telegram::Button::link("🔗 Open", url)]],
+                    ),
+                )
+                .await;
+            }
+        }
+        keep.remove(url);
+    }
+    if keep.len() != watched.len() {
+        crate::watch::save(state, &keep)?;
+    }
+    Ok(())
+}
+
 async fn poll_once(state: &Shared) -> Result<()> {
     let cfg = state.config();
-    if cfg.targets.is_empty() {
+    if cfg.targets.is_empty() && crate::watch::load(state)?.is_empty() {
         return Ok(());
     }
     let gh = state.gh().await?;
+    notify_watched_green(state, &gh).await?;
+    if cfg.targets.is_empty() {
+        return Ok(());
+    }
     let viewer = state.viewer().await?;
     let started = Utc::now();
 
@@ -185,7 +246,23 @@ async fn poll_once(state: &Shared) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_trigger;
+    use super::{WatchOutcome, parse_trigger, watch_outcome};
+
+    #[test]
+    fn watched_pr_notifies_once_green_and_drops_when_gone() {
+        assert_eq!(watch_outcome("OPEN", Some("SUCCESS")), WatchOutcome::Green);
+        assert_eq!(
+            watch_outcome("OPEN", Some("PENDING")),
+            WatchOutcome::Waiting
+        );
+        assert_eq!(
+            watch_outcome("OPEN", Some("FAILURE")),
+            WatchOutcome::Waiting
+        );
+        assert_eq!(watch_outcome("OPEN", None), WatchOutcome::Waiting);
+        assert_eq!(watch_outcome("MERGED", Some("SUCCESS")), WatchOutcome::Gone);
+        assert_eq!(watch_outcome("CLOSED", Some("PENDING")), WatchOutcome::Gone);
+    }
 
     #[test]
     fn trigger_on_first_line() {

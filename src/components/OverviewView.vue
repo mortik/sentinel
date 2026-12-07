@@ -20,6 +20,7 @@ import {
 } from "../api";
 import TodoPanel from "./TodoPanel.vue";
 import InboxCard from "./InboxCard.vue";
+import { canWatchGreen, toggleWatchGreen, watchedGreen } from "../greenWatch";
 
 const props = defineProps<{ target: Target; config: Config }>();
 const emit = defineEmits<{ "run-started": [run: Run]; "open-settings": [] }>();
@@ -403,6 +404,15 @@ onUnmounted(() => unlisten?.());
                 <span v-for="l in i.labels" :key="l.name" class="label" :style="{ '--c': '#' + l.color }">{{ l.name }}</span>
               </div>
             </div>
+            <button
+              v-if="canWatchGreen(i)"
+              class="watch-btn"
+              :class="{ on: watchedGreen.has(i.url) }"
+              :title="watchedGreen.has(i.url) ? 'Stop waiting for green checks' : 'Notify me once its checks are green'"
+              @click="toggleWatchGreen(i)"
+            >
+              🔔
+            </button>
             <button class="ask-btn" title="Start a Claude run on this item" @click="ask(i)">Claude</button>
           </li>
         </ul>
@@ -638,8 +648,21 @@ ul {
   opacity: 0;
 }
 
+.watch-btn {
+  font-size: 11px;
+  padding: 3px 8px;
+  opacity: 0;
+}
+
+.watch-btn.on {
+  opacity: 1;
+  border-color: var(--accent);
+}
+
 .item:hover .ask-btn,
-.ask-btn:focus-visible {
+.ask-btn:focus-visible,
+.item:hover .watch-btn,
+.watch-btn:focus-visible {
   opacity: 1;
 }
 </style>

@@ -10,6 +10,7 @@ mod scheduler;
 mod state;
 mod telegram;
 mod terminal;
+mod watch;
 
 use config::Config;
 use db::{InboxItem, Run, RunEvent, Source, Todo};
@@ -357,6 +358,39 @@ async fn remove_worktree(state: State<'_, Shared>, id: String) -> CmdResult<()> 
 }
 
 #[tauri::command]
+fn watched_green(state: State<'_, Shared>) -> CmdResult<Vec<String>> {
+    Ok(watch::load(state.inner())
+        .map_err(err)?
+        .into_keys()
+        .collect())
+}
+
+#[tauri::command]
+fn set_watch_green(
+    state: State<'_, Shared>,
+    url: String,
+    repo: String,
+    number: i64,
+    title: String,
+    on: bool,
+) -> CmdResult<()> {
+    let mut watched = watch::load(state.inner()).map_err(err)?;
+    if on {
+        watched.insert(
+            url,
+            watch::WatchedPr {
+                repo,
+                number,
+                title,
+            },
+        );
+    } else {
+        watched.remove(&url);
+    }
+    watch::save(state.inner(), &watched).map_err(err)
+}
+
+#[tauri::command]
 fn poll_now(state: State<'_, Shared>) {
     state.poke.notify_one();
 }
@@ -455,6 +489,8 @@ pub fn run() {
             start_terminal,
             remove_worktree,
             poll_now,
+            watched_green,
+            set_watch_green,
             claude_account,
             login_command,
         ])

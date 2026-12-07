@@ -3,6 +3,7 @@ import { cached } from "../pageCache";
 import { computed, onMounted, ref, watch } from "vue";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, mergeBadge, timeAgo, type Config, type Item, type Run } from "../api";
+import { canWatchGreen, toggleWatchGreen, watchedGreen } from "../greenWatch";
 
 const props = defineProps<{ config: Config }>();
 const emit = defineEmits<{ "run-started": [run: Run] }>();
@@ -142,6 +143,15 @@ onMounted(load);
             {{ pr.title }}
           </span>
           <span class="mono muted">T-{{ timeAgo(pr.createdAt) }}</span>
+          <button
+            v-if="canWatchGreen(pr)"
+            class="mini watch"
+            :class="{ watching: watchedGreen.has(pr.url) }"
+            :title="watchedGreen.has(pr.url) ? 'Stop waiting for green checks' : 'Notify me once its checks are green'"
+            @click="toggleWatchGreen(pr)"
+          >
+            🔔
+          </button>
           <button class="mini" :disabled="!!busy" title="Start a run that checks whether this update is safe to merge" @click="check(pr)">
             {{ busy === `check:${pr.url}` ? "…" : "Check" }}
           </button>
@@ -229,5 +239,14 @@ h2:hover {
 .mini {
   padding: 2px 10px;
   font-size: 12px;
+}
+
+.mini.watch {
+  opacity: 0.45;
+}
+
+.mini.watch.watching {
+  opacity: 1;
+  border-color: var(--accent);
 }
 </style>

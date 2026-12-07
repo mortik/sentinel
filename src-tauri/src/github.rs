@@ -648,6 +648,37 @@ impl Gh {
         .collect())
     }
 
+    /// A PR's state (`OPEN`, `MERGED` or `CLOSED`) and its head commit's
+    /// check rollup.
+    pub async fn pr_checks(&self, repo: &str, number: i64) -> Result<(String, Option<String>)> {
+        let (owner, name) = repo
+            .split_once('/')
+            .ok_or_else(|| anyhow!("not an owner/repo: {repo}"))?;
+        let data = self
+            .graphql(
+                r#"query($owner: String!, $name: String!, $number: Int!) {
+                  repository(owner: $owner, name: $name) {
+                    pullRequest(number: $number) {
+                      state
+                      commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+                    }
+                  }
+                }"#,
+                json!({ "owner": owner, "name": name, "number": number }),
+            )
+            .await?;
+        let pr = data
+            .pointer("/repository/pullRequest")
+            .filter(|v| v.is_object())
+            .ok_or_else(|| anyhow!("{repo}#{number} not found"))?;
+        Ok((
+            s(pr, "/state"),
+            pr.pointer("/commits/nodes/0/commit/statusCheckRollup/state")
+                .and_then(Value::as_str)
+                .map(String::from),
+        ))
+    }
+
     async fn main_sections(&self, qualifier: &str) -> Result<Overview> {
         let query = format!(
             r#"query($reviews: String!, $mine: String!, $assigned: String!, $mentioned: String!, $unassigned: String!) {{

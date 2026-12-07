@@ -23,7 +23,7 @@ Instead of the generic unassigned list, a target can define **open issue views**
 
 The project status is filtered in the app, on up to 100 search results, because GitHub search cannot filter on it. Project views need a token with `read:project`.
 
-It refreshes on every poll (default 60 s). A desktop and Telegram notification goes out only for a new review request, a new unanswered mention or a newly assigned issue.
+It refreshes on every poll (default 60 s). A desktop and Telegram notification goes out only for a new review request, a new unanswered mention or a newly assigned issue, and for a PR whose bell you turned on, once its checks finish green. The bell shows on PRs with running or failing checks, on the dashboard and the Dependabot page; it turns itself off after notifying, or when the PR is merged or closed.
 
 ## Claude runs
 

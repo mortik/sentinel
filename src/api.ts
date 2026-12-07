@@ -383,6 +383,9 @@ export const api = {
     invoke<string>("start_terminal", { targetId, repo, number, prompt }),
   removeWorktree: (id: string) => invoke<void>("remove_worktree", { id }),
   pollNow: () => invoke<void>("poll_now"),
+  watchedGreen: () => invoke<string[]>("watched_green"),
+  setWatchGreen: (pr: { url: string; repo: string; number: number; title: string }, on: boolean) =>
+    invoke<void>("set_watch_green", { url: pr.url, repo: pr.repo, number: pr.number, title: pr.title, on }),
   claudeAccount: (configDir: string | null) =>
     invoke<ClaudeAccount>("claude_account", { configDir }),
   loginCommand: (configDir: string) => invoke<string>("login_command", { configDir }),
