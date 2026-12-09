@@ -13,6 +13,8 @@ For each target (an org such as `fleetyards`, or a repo such as `fleetyards/flee
 - **Mentions** — open items mentioning you that are not yours, until you comment or review after the latest mention (bots and items already in review requests are left out)
 - **Unassigned issues** — open issues nobody has picked up
 - **Claude runs** — this sector's running and blocked runs, then the ones from the last day; a click opens the run
+- **Milestones** — the next ten open milestones with open issues across the sector's repos, by due date, with their progress; your issues first, then unassigned ones
+- **Epics** — open issues of type `Epic`, grouped by their project Status, with sub-issue progress (the card stays hidden when there are none)
 - **Dependency bumps** — open Dependabot PRs, each with *Check bump* to have Claude read the changelog and say whether it is safe to merge
 
 A **Now** strip above the cards lists what needs you, most urgent first: runs of this sector blocked on a tool call in the last two days, new errors from this deploy, a merge of yours that broke the default branch, your PRs with failing checks, a conflict, changes requested or ready to merge, review requests, PRs to re-review, mentions and inbox cards with open items. Each entry jumps to its row (or opens the run); a group of more than three becomes one jump to its card.

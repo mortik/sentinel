@@ -223,6 +223,18 @@ export interface Item {
   issueType: string | null;
   projects?: { number: number; status: string | null }[];
   rereview?: Rereview;
+  subIssues?: { total: number; completed: number };
+}
+
+/** An open milestone with its open issues: yours first, then unassigned ones. */
+export interface Milestone {
+  repo: string;
+  title: string;
+  url: string;
+  dueOn: string | null;
+  open: number;
+  closed: number;
+  issues: Item[];
 }
 
 /** Someone else's PR you reviewed or commented on, with activity since. */
@@ -251,6 +263,8 @@ export interface Overview {
   views: ViewResult[];
   nextRelease: NextRelease[];
   merged?: MergedPr[];
+  epics?: Item[];
+  milestones?: Milestone[];
   errors: AppErrors | null;
   errorsError: string | null;
   fetchedAt: string;

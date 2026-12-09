@@ -73,6 +73,8 @@ type Card =
   | { key: string; type: "inbox"; input: Config["inputs"][number] }
   | { key: string; type: "todos" }
   | { key: string; type: "runs" }
+  | { key: string; type: "epics" }
+  | { key: string; type: "milestones" }
   | { key: string; type: "section"; s: Section };
 
 // Cards keep their place on every poll so you can find them without looking:
@@ -104,6 +106,8 @@ const columns = computed<Card[][]>(() => {
   );
   if (o.nextRelease.length)
     right.push(section({ key: "nextRelease", title: "Next release", hint: nextRelease.value.hint, items: nextRelease.value.items }));
+  if (o.milestones?.length) right.push({ key: "milestones", type: "milestones" });
+  if (o.epics?.length) right.push({ key: "epics", type: "epics" });
   if (bumps.value?.length)
     right.push(section({ key: "bumps", title: "Dependency bumps", hint: "Open Dependabot PRs; check one with Claude", items: bumps.value }));
   right.push(
@@ -209,6 +213,8 @@ const LOOK: Record<string, { tone: string; icon: string }> = {
   reviews: { tone: "var(--tone-2)", icon: "👀" },
   myPrs: { tone: "var(--tone-1)", icon: "🚀" },
   runs: { tone: "var(--tone-1)", icon: "🤖" },
+  milestones: { tone: "var(--tone-2)", icon: "🏁" },
+  epics: { tone: "var(--tone-4)", icon: "🪐" },
   bumps: { tone: "var(--tone-3)", icon: "🧩" },
   mentioned: { tone: "var(--tone-4)", icon: "💬" },
   assigned: { tone: "var(--tone-3)", icon: "📌" },
@@ -270,6 +276,25 @@ const MERGED: Record<MergedPr["status"], { cls: string; text: string; title: str
   pending: { cls: "warn", text: "CI running", title: "Checks on the merge commit are still running" },
   green: { cls: "ok", text: "green", title: "Checks on the merge commit passed" },
 };
+
+const MILESTONE_ISSUES = 5;
+const expandedMilestones = reactive(new Set<string>());
+const milestoneDue = (m: { dueOn: string | null }) => {
+  if (!m.dueOn) return "no due date";
+  const days = Math.round((Date.parse(m.dueOn) - Date.now()) / 86_400_000);
+  return days < 0 ? `${-days}d overdue` : days === 0 ? "due today" : `due in ${days}d`;
+};
+const percent = (done: number, total: number) => (total ? Math.round((done / total) * 100) : 0);
+
+// Epics grouped by their project Status, in the order the statuses first appear.
+const epicGroups = computed(() => {
+  const groups = new Map<string, Item[]>();
+  for (const e of overview.value?.epics ?? []) {
+    const status = e.projects?.find((p) => p.status)?.status ?? "No status";
+    groups.set(status, [...(groups.get(status) ?? []), e]);
+  }
+  return [...groups].sort(([a], [b]) => Number(a === "No status") - Number(b === "No status"));
+});
 
 const RUN_RECENT_HOURS = 24;
 const RUN_MAX = 8;
@@ -618,6 +643,86 @@ onUnmounted(() => {
             @count="(c) => (inboxCounts[card.input.id] = c)"
             @ask="askInbox"
           />
+          <section v-else-if="card.type === 'milestones'" id="card-milestones" class="card panel">
+            <header class="row card-head">
+              <h2><span class="ico" aria-hidden="true">{{ look(card).icon }}</span>Milestones</h2>
+              <span class="count">[{{ String(overview?.milestones?.length ?? 0).padStart(2, "0") }}]</span>
+              <span class="spacer" />
+              <span class="muted small hint">Next open milestones by due date; your issues first, then unassigned</span>
+            </header>
+            <ul>
+              <li v-for="m in overview?.milestones ?? []" :key="m.url" class="group">
+                <div class="group-head" role="link" tabindex="0" @click="openUrl(m.url)" @keydown.enter="openUrl(m.url)">
+                  <span v-if="showRepoBadge" class="repo-badge" :style="repoStyle(m.repo)" :title="m.repo">{{ repoLabel(m.repo) }}</span>
+                  <strong class="group-title">{{ m.title }}</strong>
+                  <span class="spacer" />
+                  <span class="mono muted small">{{ milestoneDue(m) }}</span>
+                  <span class="progress" :title="`${m.closed} of ${m.open + m.closed} closed`">
+                    <span :style="{ width: percent(m.closed, m.open + m.closed) + '%' }" />
+                  </span>
+                  <span class="mono small">{{ m.closed }}/{{ m.open + m.closed }}</span>
+                </div>
+                <div
+                  v-for="i in expandedMilestones.has(m.url) ? m.issues : m.issues.slice(0, MILESTONE_ISSUES)"
+                  :key="i.url"
+                  class="sub-row"
+                  :data-key="i.url"
+                  role="link"
+                  tabindex="0"
+                  @click="openUrl(i.url)"
+                  @keydown.enter="openUrl(i.url)"
+                >
+                  <span class="mono muted">#{{ i.number }}</span>
+                  <span class="sub-title">{{ i.title }}</span>
+                  <span v-if="i.issueType" class="badge info">{{ i.issueType }}</span>
+                  <span class="muted small">{{ i.assignees.join(", ") || "unassigned" }}</span>
+                </div>
+                <button
+                  v-if="m.issues.length > MILESTONE_ISSUES"
+                  class="more"
+                  @click="expandedMilestones.has(m.url) ? expandedMilestones.delete(m.url) : expandedMilestones.add(m.url)"
+                >
+                  {{ expandedMilestones.has(m.url) ? "show fewer" : `${m.open - MILESTONE_ISSUES} more` }}
+                </button>
+              </li>
+            </ul>
+          </section>
+          <section v-else-if="card.type === 'epics'" id="card-epics" class="card panel">
+            <header class="row card-head">
+              <h2><span class="ico" aria-hidden="true">{{ look(card).icon }}</span>Epics</h2>
+              <span class="count">[{{ String(overview?.epics?.length ?? 0).padStart(2, "0") }}]</span>
+              <span class="spacer" />
+              <span class="muted small hint">Open epics by project status, with their sub-issues</span>
+            </header>
+            <ul>
+              <li v-for="[status, epics] in epicGroups" :key="status" class="group">
+                <div class="group-head static">
+                  <span class="badge info">{{ status }}</span>
+                  <span class="muted small">{{ epics.length }}</span>
+                </div>
+                <div
+                  v-for="e in epics"
+                  :key="e.url"
+                  class="sub-row"
+                  :data-key="e.url"
+                  role="link"
+                  tabindex="0"
+                  @click="openUrl(e.url)"
+                  @keydown.enter="openUrl(e.url)"
+                >
+                  <span v-if="showRepoBadge" class="repo-badge" :style="repoStyle(e.repo)" :title="e.repo">{{ repoLabel(e.repo) }}</span>
+                  <span class="sub-title">{{ e.title }}</span>
+                  <span class="muted small">{{ e.assignees.join(", ") || e.author }}</span>
+                  <template v-if="e.subIssues?.total">
+                    <span class="progress" :title="`${e.subIssues.completed} of ${e.subIssues.total} sub-issues done`">
+                      <span :style="{ width: percent(e.subIssues.completed, e.subIssues.total) + '%' }" />
+                    </span>
+                    <span class="mono small">{{ e.subIssues.completed }}/{{ e.subIssues.total }}</span>
+                  </template>
+                </div>
+              </li>
+            </ul>
+          </section>
           <section v-else-if="card.type === 'runs'" id="card-runs" class="card panel">
             <header class="row card-head">
               <h2><span class="ico" aria-hidden="true">{{ look(card).icon }}</span>Claude runs</h2>
@@ -1053,6 +1158,73 @@ ul {
 .item.ready {
   box-shadow: inset 3px 0 0 var(--ok);
   background: color-mix(in srgb, var(--ok) 6%, transparent);
+}
+
+.group {
+  padding: 8px 14px 10px;
+  border-bottom: 1px solid rgb(var(--accent-rgb) / 7%);
+}
+
+.group:last-child {
+  border-bottom: none;
+}
+
+.group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.group-head.static {
+  cursor: default;
+}
+
+.group-title {
+  color: var(--heading);
+}
+
+.sub-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0 4px 10px;
+  font-size: 13px;
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.sub-row:hover {
+  background: var(--bg-hover);
+}
+
+.sub-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.progress {
+  flex: none;
+  width: 64px;
+  height: 5px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--tone, var(--accent)) 15%, transparent);
+}
+
+.progress > span {
+  display: block;
+  height: 100%;
+  background: var(--tone, var(--accent));
+}
+
+.more {
+  margin: 4px 0 0 10px;
+  font-size: 11px;
+  padding: 1px 8px;
 }
 
 .run-prompt {

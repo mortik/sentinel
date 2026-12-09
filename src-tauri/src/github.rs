@@ -180,6 +180,8 @@ pub struct Item {
     pub projects: Vec<ProjectStatus>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub rereview: Option<Rereview>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub sub_issues: Option<SubIssues>,
     #[serde(skip_serializing_if = "Vec::is_empty", default)]
     pub comments: Vec<Comment>,
 }
@@ -190,6 +192,26 @@ pub struct QueueEntry {
     pub position: Option<i64>,
     /// AWAITING_CHECKS, QUEUED, MERGEABLE, UNMERGEABLE or LOCKED.
     pub state: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubIssues {
+    pub total: i64,
+    pub completed: i64,
+}
+
+/// An open milestone with its open issues: yours first, then unassigned ones, then the rest.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Milestone {
+    pub repo: String,
+    pub title: String,
+    pub url: String,
+    pub due_on: Option<String>,
+    pub open: i64,
+    pub closed: i64,
+    pub issues: Vec<Item>,
 }
 
 /// Someone else's PR you reviewed or commented on, with activity since.
@@ -250,6 +272,8 @@ pub struct Overview {
     pub views: Vec<ViewResult>,
     pub next_release: Vec<NextRelease>,
     pub merged: Vec<MergedPr>,
+    pub epics: Vec<Item>,
+    pub milestones: Vec<Milestone>,
     pub errors: Option<crate::appsignal::AppErrors>,
     pub errors_error: Option<String>,
     pub fetched_at: String,
@@ -431,6 +455,16 @@ fn rereview(node: &Value, login: &str) -> Option<Rereview> {
 }
 
 const MERGED_RED_DAYS: i64 = 3;
+const MILESTONE_MAX: usize = 10;
+
+/// Inside an `issues` connection, where a PullRequest fragment would not type-check.
+const ISSUE_FIELDS: &str = r#"
+  __typename number title url createdAt updatedAt issueType { name }
+  author { login } repository { nameWithOwner }
+  labels(first: 6) { nodes { name color } }
+  assignees(first: 5) { nodes { login } }
+  comments { totalCount }
+"#;
 
 fn merged_status(n: &Value) -> Option<&'static str> {
     let state = |ptr: &str| n.pointer(ptr).and_then(Value::as_str);
@@ -534,6 +568,10 @@ fn parse_item(n: &Value) -> Option<Item> {
                 state: s(e, "/state"),
             }),
         rereview: None,
+        sub_issues: n.get("subIssuesSummary").filter(|v| v.is_object()).map(|v| SubIssues {
+            total: v.get("total").and_then(Value::as_i64).unwrap_or(0),
+            completed: v.get("completed").and_then(Value::as_i64).unwrap_or(0),
+        }),
         mergeable: n
             .get("mergeable")
             .and_then(Value::as_str)
@@ -727,7 +765,7 @@ impl Gh {
 
     pub async fn overview(&self, target: &crate::config::Target) -> Result<Overview> {
         let qualifier = target.search_qualifier();
-        let (main, views, next_release, merged) = tokio::join!(
+        let (main, views, next_release, merged, epics, milestones) = tokio::join!(
             self.main_sections(&qualifier),
             async {
                 let mut out = Vec::new();
@@ -737,11 +775,16 @@ impl Gh {
                 out
             },
             self.next_release(target, None),
-            self.recent_merges(&qualifier)
+            self.recent_merges(&qualifier),
+            self.epics(&qualifier),
+            self.milestones(target)
         );
         let mut o = main?;
         o.merged = merged.unwrap_or_default();
         o.merged.retain(|m| target.covers(&m.repo));
+        o.epics = epics.unwrap_or_default();
+        o.epics.retain(|i| target.covers(&i.repo));
+        o.milestones = milestones.unwrap_or_default();
         o.views = views;
         // A section of its own; failing to fetch it must not blank the rest.
         o.next_release = next_release.unwrap_or_default();
@@ -774,6 +817,99 @@ impl Gh {
         .flat_map(|(why, items)| items.into_iter().map(move |i| (why, i)))
         .filter(|(_, i)| target.covers(&i.repo))
         .collect())
+    }
+
+    /// Open issues of type Epic with their sub-issue progress and project
+    /// Status. Without the `read:project` scope they come without a Status.
+    async fn epics(&self, qualifier: &str) -> Result<Vec<Item>> {
+        let q = format!("is:open is:issue type:Epic {qualifier} archived:false sort:updated-desc");
+        let query = |project: &str| {
+            format!(
+                r#"query($q: String!) {{ search(type: ISSUE, query: $q, first: 50) {{ nodes {{
+                  {f}
+                  ... on Issue {{ subIssuesSummary {{ total completed }} }}
+                  {project}
+                }} }} }}"#,
+                f = ITEM_FIELDS
+            )
+        };
+        let data = match self.graphql(&query(PROJECT_FIELDS), json!({ "q": q })).await {
+            Ok(d) => d,
+            Err(_) => self.graphql(&query(""), json!({ "q": q })).await?,
+        };
+        Ok(parse_search(&data["search"]))
+    }
+
+    /// The next open milestones by due date across the sector's repos.
+    async fn milestones(&self, target: &crate::config::Target) -> Result<Vec<Milestone>> {
+        let repos = self.sector_repos(target).await?;
+        if repos.is_empty() {
+            return Ok(Vec::new());
+        }
+        let parts: Vec<String> = repos
+            .iter()
+            .enumerate()
+            .filter_map(|(i, r)| {
+                let (owner, name) = r.split_once('/')?;
+                Some(format!(
+                    r#"r{i}: repository(owner: "{owner}", name: "{name}") {{
+                      milestones(states: OPEN, first: 5, orderBy: {{ field: DUE_DATE, direction: ASC }}) {{ nodes {{
+                        title url dueOn
+                        closed: issues(states: CLOSED) {{ totalCount }}
+                        issues(states: OPEN, first: 30) {{ totalCount nodes {{ {f} }} }}
+                      }} }}
+                    }}"#,
+                    f = ISSUE_FIELDS
+                ))
+            })
+            .collect();
+        let data = self
+            .graphql(&format!("query {{ viewer {{ login }} {} }}", parts.join("\n")), json!({}))
+            .await?;
+        let login = s(&data, "/viewer/login");
+        let mut out = Vec::new();
+        for (i, repo) in repos.iter().enumerate() {
+            let nodes = data
+                .pointer(&format!("/r{i}/milestones/nodes"))
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            for m in nodes {
+                let open = m.pointer("/issues/totalCount").and_then(Value::as_i64).unwrap_or(0);
+                if open == 0 {
+                    continue;
+                }
+                let mut issues = parse_search(&m["issues"]);
+                let rank = |i: &Item| {
+                    if i.assignees.iter().any(|a| a.eq_ignore_ascii_case(&login)) {
+                        0
+                    } else if i.assignees.is_empty() {
+                        1
+                    } else {
+                        2
+                    }
+                };
+                issues.sort_by_key(rank);
+                out.push(Milestone {
+                    repo: repo.clone(),
+                    title: s(&m, "/title"),
+                    url: s(&m, "/url"),
+                    due_on: m.get("dueOn").and_then(Value::as_str).map(String::from),
+                    open,
+                    closed: m.pointer("/closed/totalCount").and_then(Value::as_i64).unwrap_or(0),
+                    issues,
+                });
+            }
+        }
+        // Dated milestones by due date, undated ones after them.
+        out.sort_by(|a, b| match (&a.due_on, &b.due_on) {
+            (Some(x), Some(y)) => x.cmp(y),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => a.title.cmp(&b.title),
+        });
+        out.truncate(MILESTONE_MAX);
+        Ok(out)
     }
 
     /// Your PRs merged into the default branch: the last day, and up to three
@@ -928,6 +1064,8 @@ impl Gh {
             views: Vec::new(),
             next_release: Vec::new(),
             merged: Vec::new(),
+            epics: Vec::new(),
+            milestones: Vec::new(),
             errors: None,
             errors_error: None,
             fetched_at: chrono::Utc::now().to_rfc3339(),
@@ -1624,7 +1762,9 @@ mod tests {
                 .collect::<Vec<_>>()
         );
         println!(
-            "merged={:?} reviews={} rereviews={} mine={} assigned={} mentioned={} unassigned={}",
+            "epics={} milestones={:?} merged={:?} reviews={} rereviews={} mine={} assigned={} mentioned={} unassigned={}",
+            o.epics.len(),
+            o.milestones.iter().map(|m| (&m.title, m.open, m.issues.len())).collect::<Vec<_>>(),
             o.merged.iter().map(|m| (m.number, &m.status)).collect::<Vec<_>>(),
             o.reviews.len(),
             o.rereviews.len(),
