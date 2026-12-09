@@ -12,7 +12,7 @@ For each target (an org such as `fleetyards`, or a repo such as `fleetyards/flee
 - **Mentions** — open items mentioning you that are not yours, until you comment or review after the latest mention (bots and items already in review requests are left out)
 - **Unassigned issues** — open issues nobody has picked up
 
-Cards are ordered by how soon they need you: errors, review requests, your PRs with failing checks or changes requested (failing ones first), mentions, assigned issues, then todos, the next release and the issue lists. Empty cards move to the end.
+Cards keep their place on every poll. The left column holds what needs you: errors, review requests, your PRs, mentions, inbox cards and assigned issues. The right column holds todos, the next release and the issue lists. Below 980 px wide they stack into one column.
 
 Instead of the generic unassigned list, a target can define **open issue views**. Each view filters by:
 

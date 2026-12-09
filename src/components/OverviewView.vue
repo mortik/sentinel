@@ -60,48 +60,47 @@ function needsAction(i: Item) {
 // Ready to merge on top, then what needs fixing, then the rest.
 const prRank = (i: Item) => (readyToMerge(i) ? 0 : needsAction(i) ? 1 : 2);
 
-// Cards are ordered by how soon they need you: production errors, people
-// waiting on you, your own work, then reference lists. Empty cards sink.
-const EMPTY = 100;
-const TODOS_ORDER = 6;
-// Feedback and messages are people waiting, like mentions.
-const INBOX_RANK = 3;
-
 const inboxCards = computed(() =>
   props.target.inboxInputIds.flatMap((id) => props.config.inputs.filter((i) => i.id === id)),
 );
 const inboxCounts = reactive<Record<string, number>>({});
 
-const errorsOrder = computed(() => {
-  const e = overview.value;
-  return e?.errorsError || e?.errors?.incidents.length ? 0 : EMPTY;
-});
+type Section = { key: string; title: string; hint: string; items: Item[]; error?: string | null };
+type Card =
+  | { key: string; type: "errors" }
+  | { key: string; type: "inbox"; input: Config["inputs"][number] }
+  | { key: string; type: "todos" }
+  | { key: string; type: "section"; s: Section };
 
-const sections = computed(() => {
+// Cards keep their place on every poll so you can find them without looking:
+// what needs you on the left, reference lists on the right.
+const columns = computed<Card[][]>(() => {
   const o = overview.value;
-  if (!o) return [];
-  const myPrs = [...o.myPrs].sort((a, b) => prRank(a) - prRank(b));
-  const listed = [
-    { key: "reviews", title: "Review requested", hint: "PRs waiting on your review", items: o.reviews, rank: 1 },
-    {
+  const section = (s: Section): Card => ({ key: s.key, type: "section", s });
+  const left: Card[] = [];
+  const right: Card[] = [{ key: "todos", type: "todos" }];
+  if (o?.errors || o?.errorsError || appsignalUnlinked.value) left.push({ key: "errors", type: "errors" });
+  if (!o) return [left, right];
+  left.push(
+    section({ key: "reviews", title: "Review requested", hint: "PRs waiting on your review", items: o.reviews }),
+    section({
       key: "myPrs",
       title: "Your pull requests",
       hint: "Open PRs you authored; ready to merge first, then failing, conflicting or with changes requested",
-      items: myPrs,
-      rank: myPrs.some((i) => readyToMerge(i) || needsAction(i)) ? 2 : 5,
-    },
-    { key: "mentioned", title: "Mentions", hint: "Mentions you have not answered yet", items: o.mentioned, rank: 3 },
-    { key: "assigned", title: "Assigned to you", hint: "Open issues on your plate", items: o.assigned, rank: 4 },
-    ...(o.nextRelease.length
-      ? [{ key: "nextRelease", title: "Next release", hint: nextRelease.value.hint, items: nextRelease.value.items, rank: 7 }]
-      : []),
+      items: [...o.myPrs].sort((a, b) => prRank(a) - prRank(b)),
+    }),
+    section({ key: "mentioned", title: "Mentions", hint: "Mentions you have not answered yet", items: o.mentioned }),
+    ...inboxCards.value.map((input): Card => ({ key: input.id, type: "inbox", input })),
+    section({ key: "assigned", title: "Assigned to you", hint: "Open issues on your plate", items: o.assigned }),
+  );
+  if (o.nextRelease.length)
+    right.push(section({ key: "nextRelease", title: "Next release", hint: nextRelease.value.hint, items: nextRelease.value.items }));
+  right.push(
     ...(o.views.length
-      ? o.views.map((v) => ({ key: v.id, title: v.title, hint: v.query, items: v.items, error: v.error, rank: 8 }))
-      : [{ key: "unassigned", title: "Unassigned issues", hint: "Open issues nobody has picked up", items: o.unassigned, rank: 8 }]),
-  ] as { key: string; title: string; hint: string; items: Item[]; error?: string | null; rank: number }[];
-  return listed
-    .map((sec, i) => ({ ...sec, order: (sec.items.length || sec.error ? sec.rank : EMPTY + sec.rank) * 10 + i }))
-    .sort((a, b) => a.order - b.order);
+      ? o.views.map((v) => section({ key: v.id, title: v.title, hint: v.query, items: v.items, error: v.error }))
+      : [section({ key: "unassigned", title: "Unassigned issues", hint: "Open issues nobody has picked up", items: o.unassigned })]),
+  );
+  return [left, right];
 });
 
 const presets = computed(() => {
@@ -301,129 +300,129 @@ onUnmounted(() => unlisten?.());
 
     <div v-if="error" class="error">{{ error }}</div>
 
-    <div class="grid">
-      <section
-        v-if="overview?.errors || overview?.errorsError || appsignalUnlinked"
-        class="card panel"
-        :style="{ order: errorsOrder * 10 }"
-      >
-        <header class="row card-head">
-          <h2>{{ overview?.errors?.deploy || appsignalUnlinked ? "Errors this release" : "Open errors" }}</h2>
-          <span class="count" :class="{ zero: !overview?.errors?.incidents.length }">
-            [{{ String(overview?.errors?.incidents.length ?? 0).padStart(2, "0") }}]
-          </span>
-          <span class="spacer" />
-          <span v-if="overview?.errors?.deploy" class="muted small hint">
-            deploy {{ overview.errors.deploy.shortRevision }} · T-{{ timeAgo(overview.errors.deploy.deployedAt) }}
-          </span>
-          <span v-else-if="overview?.errors && target.appsignalScope !== 'open'" class="muted small hint">
-            no deploys reported to AppSignal
-          </span>
-        </header>
-        <div v-if="appsignalUnlinked && !overview?.errors" class="none row">
-          <span class="muted">This sector is not linked to an AppSignal input yet.</span>
-          <span class="spacer" />
-          <button class="nowrap" @click="emit('open-settings')">Link AppSignal</button>
-        </div>
-        <p v-else-if="overview?.errorsError" class="error view-error">{{ overview.errorsError }}</p>
-        <p v-else-if="!overview?.errors?.incidents.length" class="none hud-label">
-          <template v-if="overview?.errors?.deploy">
-            // No errors since deploy {{ overview.errors.deploy.shortRevision }}
-            <template v-if="overview.errors.deploy.previousShortRevision">
-              · the previous deploy {{ overview.errors.deploy.previousShortRevision }} had
-              {{ overview.errors.deploy.previousExceptionCount ?? 0 }}
-            </template>
-          </template>
-          <template v-else>// No open errors</template>
-        </p>
-        <ul v-else>
-          <li v-for="e in overview.errors!.incidents" :key="e.number" class="item">
-            <div class="item-main" role="link" tabindex="0" @click="e.url && openUrl(e.url)" @keydown.enter="e.url && openUrl(e.url)">
-              <div class="title">
-                <span class="kind err">ERR</span>
-                {{ e.name }}
-              </div>
-              <div v-if="e.message" class="muted err-message" :title="e.message">{{ e.message }}</div>
-              <div class="meta muted">
-                <span class="mono">#{{ e.number }}</span> ·
-                <template v-if="overview.errors?.deploy">{{ e.inDeploy }}× this deploy · {{ e.total }} total</template>
-                <template v-else>
-                  {{ e.total }}×<template v-if="e.lastOccurredAt"> · last T-{{ timeAgo(e.lastOccurredAt) }}</template>
-                </template>
-                <template v-if="e.action"> · {{ e.action }}</template>
-                <span v-if="e.new" class="badge bad">new</span>
-                <span v-if="e.state === 'WIP'" class="badge warn">in progress</span>
-                <span v-else-if="e.state === 'CLOSED'" class="badge">closed</span>
-                <span v-if="e.namespace" class="badge">{{ e.namespace }}</span>
-              </div>
+    <div class="cols">
+      <div v-for="(col, c) in columns" :key="c" class="col">
+        <template v-for="card in col" :key="card.key">
+          <section v-if="card.type === 'errors'" id="card-errors" class="card panel">
+            <header class="row card-head">
+              <h2>{{ overview?.errors?.deploy || appsignalUnlinked ? "Errors this release" : "Open errors" }}</h2>
+              <span class="count" :class="{ zero: !overview?.errors?.incidents.length }">
+                [{{ String(overview?.errors?.incidents.length ?? 0).padStart(2, "0") }}]
+              </span>
+              <span class="spacer" />
+              <span v-if="overview?.errors?.deploy" class="muted small hint">
+                deploy {{ overview.errors.deploy.shortRevision }} · T-{{ timeAgo(overview.errors.deploy.deployedAt) }}
+              </span>
+              <span v-else-if="overview?.errors && target.appsignalScope !== 'open'" class="muted small hint">
+                no deploys reported to AppSignal
+              </span>
+            </header>
+            <div v-if="appsignalUnlinked && !overview?.errors" class="none row">
+              <span class="muted">This sector is not linked to an AppSignal input yet.</span>
+              <span class="spacer" />
+              <button class="nowrap" @click="emit('open-settings')">Link AppSignal</button>
             </div>
-            <button class="ask-btn" title="Start a Claude run to investigate this error" @click="investigate(e)">Claude</button>
-          </li>
-        </ul>
-      </section>
-      <InboxCard
-        v-for="(input, n) in inboxCards"
-        :key="input.id"
-        :input="input"
-        :style="{ order: ((inboxCounts[input.id] ? INBOX_RANK : EMPTY + INBOX_RANK) * 10) + n }"
-        @count="(c) => (inboxCounts[input.id] = c)"
-        @ask="askInbox"
-      />
-      <TodoPanel
-        :config="config"
-        :target-id="target.id"
-        compact
-        :style="{ order: TODOS_ORDER * 10 }"
-        @run-started="(r) => emit('run-started', r)"
-      />
-      <section v-for="s in sections" :key="s.key" class="card panel" :style="{ order: s.order }">
-        <header class="row card-head">
-          <h2>{{ s.title }}</h2>
-          <span class="count" :class="{ zero: !s.items.length }">[{{ String(s.items.length).padStart(2, "0") }}]</span>
-          <span class="spacer" />
-          <span class="muted small hint" :title="s.hint">{{ s.hint }}</span>
-        </header>
-        <p v-if="s.error" class="error view-error">{{ s.error }}</p>
-        <p v-else-if="!s.items.length" class="none hud-label">// All clear</p>
-        <ul>
-          <li v-for="i in s.items" :key="i.url" class="item" :class="{ ready: s.key === 'myPrs' && readyToMerge(i) }">
-            <div class="item-main" role="link" tabindex="0" @click="openUrl(i.url)" @keydown.enter="openUrl(i.url)">
-              <div class="title">
-                <span class="kind" :class="i.kind">{{ i.kind === "pr" ? "PR" : "ISS" }}</span>
-                {{ i.title }}
-              </div>
-              <div class="meta muted">
-                <span class="mono">{{ i.repo }}#{{ i.number }}</span> · {{ i.author }} · <span class="mono">T-{{ timeAgo(i.updatedAt) }}</span>
-                <template v-if="s.key === 'nextRelease'">
-                  <span v-if="nextRelease.shipped.has(i.url)" class="badge ok">shipped</span>
-                  <span v-else class="badge info">PR open</span>
+            <p v-else-if="overview?.errorsError" class="error view-error">{{ overview.errorsError }}</p>
+            <p v-else-if="!overview?.errors?.incidents.length" class="none hud-label">
+              <template v-if="overview?.errors?.deploy">
+                // No errors since deploy {{ overview.errors.deploy.shortRevision }}
+                <template v-if="overview.errors.deploy.previousShortRevision">
+                  · the previous deploy {{ overview.errors.deploy.previousShortRevision }} had
+                  {{ overview.errors.deploy.previousExceptionCount ?? 0 }}
                 </template>
-                <span v-if="s.key === 'myPrs' && readyToMerge(i)" class="badge ok" title="Checks green, approved, no conflict">ready to merge</span>
-                <span v-if="i.isDraft" class="badge">draft</span>
-                <span v-if="i.issueType" class="badge info">{{ i.issueType }}</span>
-                <span v-for="p in i.projects ?? []" :key="p.number" class="badge">{{ p.status ?? "no status" }}</span>
-                <span v-if="reviewBadge(i)" class="badge" :class="reviewBadge(i)!.cls">{{ reviewBadge(i)!.text }}</span>
-                <span v-if="checksBadge(i)" class="badge" :class="checksBadge(i)!.cls">{{ checksBadge(i)!.text }}</span>
-                <span v-if="i.mergeable === 'CONFLICTING'" class="badge bad" title="Merge conflict with the base branch">conflict</span>
-                <span v-if="mergeBadge(i)" class="badge" :class="mergeBadge(i)!.cls" :title="mergeBadge(i)!.title">{{
-                  mergeBadge(i)!.text
-                }}</span>
-                <span v-for="l in i.labels" :key="l.name" class="label" :style="{ '--c': '#' + l.color }">{{ l.name }}</span>
-              </div>
-            </div>
-            <button
-              v-if="canWatchGreen(i)"
-              class="watch-btn"
-              :class="{ on: watchedGreen.has(i.url) }"
-              :title="watchedGreen.has(i.url) ? 'Stop waiting for green checks' : 'Notify me once its checks are green'"
-              @click="toggleWatchGreen(i)"
-            >
-              🔔
-            </button>
-            <button class="ask-btn" title="Start a Claude run on this item" @click="ask(i)">Claude</button>
-          </li>
-        </ul>
-      </section>
+              </template>
+              <template v-else>// No open errors</template>
+            </p>
+            <ul v-else>
+              <li v-for="e in overview.errors!.incidents" :key="e.number" class="item">
+                <div class="item-main" role="link" tabindex="0" @click="e.url && openUrl(e.url)" @keydown.enter="e.url && openUrl(e.url)">
+                  <div class="title">
+                    <span class="kind err">ERR</span>
+                    {{ e.name }}
+                  </div>
+                  <div v-if="e.message" class="muted err-message" :title="e.message">{{ e.message }}</div>
+                  <div class="meta muted">
+                    <span class="mono">#{{ e.number }}</span> ·
+                    <template v-if="overview.errors?.deploy">{{ e.inDeploy }}× this deploy · {{ e.total }} total</template>
+                    <template v-else>
+                      {{ e.total }}×<template v-if="e.lastOccurredAt"> · last T-{{ timeAgo(e.lastOccurredAt) }}</template>
+                    </template>
+                    <template v-if="e.action"> · {{ e.action }}</template>
+                    <span v-if="e.new" class="badge bad">new</span>
+                    <span v-if="e.state === 'WIP'" class="badge warn">in progress</span>
+                    <span v-else-if="e.state === 'CLOSED'" class="badge">closed</span>
+                    <span v-if="e.namespace" class="badge">{{ e.namespace }}</span>
+                  </div>
+                </div>
+                <button class="ask-btn" title="Start a Claude run to investigate this error" @click="investigate(e)">Claude</button>
+              </li>
+            </ul>
+          </section>
+          <InboxCard
+            v-else-if="card.type === 'inbox'"
+            :id="`card-${card.input.id}`"
+            :input="card.input"
+            @count="(c) => (inboxCounts[card.input.id] = c)"
+            @ask="askInbox"
+          />
+          <TodoPanel
+            v-else-if="card.type === 'todos'"
+            id="card-todos"
+            :config="config"
+            :target-id="target.id"
+            compact
+            @run-started="(r) => emit('run-started', r)"
+          />
+          <section v-else :id="`card-${card.s.key}`" class="card panel">
+            <header class="row card-head">
+              <h2>{{ card.s.title }}</h2>
+              <span class="count" :class="{ zero: !card.s.items.length }">[{{ String(card.s.items.length).padStart(2, "0") }}]</span>
+              <span class="spacer" />
+              <span class="muted small hint" :title="card.s.hint">{{ card.s.hint }}</span>
+            </header>
+            <p v-if="card.s.error" class="error view-error">{{ card.s.error }}</p>
+            <p v-else-if="!card.s.items.length" class="none hud-label">// All clear</p>
+            <ul>
+              <li v-for="i in card.s.items" :key="i.url" class="item" :class="{ ready: card.s.key === 'myPrs' && readyToMerge(i) }">
+                <div class="item-main" role="link" tabindex="0" @click="openUrl(i.url)" @keydown.enter="openUrl(i.url)">
+                  <div class="title">
+                    <span class="kind" :class="i.kind">{{ i.kind === "pr" ? "PR" : "ISS" }}</span>
+                    {{ i.title }}
+                  </div>
+                  <div class="meta muted">
+                    <span class="mono">{{ i.repo }}#{{ i.number }}</span> · {{ i.author }} · <span class="mono">T-{{ timeAgo(i.updatedAt) }}</span>
+                    <template v-if="card.s.key === 'nextRelease'">
+                      <span v-if="nextRelease.shipped.has(i.url)" class="badge ok">shipped</span>
+                      <span v-else class="badge info">PR open</span>
+                    </template>
+                    <span v-if="card.s.key === 'myPrs' && readyToMerge(i)" class="badge ok" title="Checks green, approved, no conflict">ready to merge</span>
+                    <span v-if="i.isDraft" class="badge">draft</span>
+                    <span v-if="i.issueType" class="badge info">{{ i.issueType }}</span>
+                    <span v-for="p in i.projects ?? []" :key="p.number" class="badge">{{ p.status ?? "no status" }}</span>
+                    <span v-if="reviewBadge(i)" class="badge" :class="reviewBadge(i)!.cls">{{ reviewBadge(i)!.text }}</span>
+                    <span v-if="checksBadge(i)" class="badge" :class="checksBadge(i)!.cls">{{ checksBadge(i)!.text }}</span>
+                    <span v-if="i.mergeable === 'CONFLICTING'" class="badge bad" title="Merge conflict with the base branch">conflict</span>
+                    <span v-if="mergeBadge(i)" class="badge" :class="mergeBadge(i)!.cls" :title="mergeBadge(i)!.title">{{
+                      mergeBadge(i)!.text
+                    }}</span>
+                    <span v-for="l in i.labels" :key="l.name" class="label" :style="{ '--c': '#' + l.color }">{{ l.name }}</span>
+                  </div>
+                </div>
+                <button
+                  v-if="canWatchGreen(i)"
+                  class="watch-btn"
+                  :class="{ on: watchedGreen.has(i.url) }"
+                  :title="watchedGreen.has(i.url) ? 'Stop waiting for green checks' : 'Notify me once its checks are green'"
+                  @click="toggleWatchGreen(i)"
+                >
+                  🔔
+                </button>
+                <button class="ask-btn" title="Start a Claude run on this item" @click="ask(i)">Claude</button>
+              </li>
+            </ul>
+          </section>
+        </template>
+      </div>
     </div>
   </div>
 </template>
@@ -506,11 +505,24 @@ h2 {
   border-color: var(--border);
 }
 
-.grid {
+.cols {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(440px, 1fr));
+  grid-template-columns: minmax(0, 1.6fr) minmax(320px, 1fr);
   gap: 18px;
   align-items: start;
+}
+
+.col {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
+@media (max-width: 980px) {
+  .cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .card-head {
