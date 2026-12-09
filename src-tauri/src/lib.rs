@@ -121,6 +121,28 @@ fn header_image(state: State<'_, Shared>) -> CmdResult<Option<String>> {
     )))
 }
 
+/// Lets the user choose a picture; returns its path, or None when cancelled.
+#[tauri::command]
+async fn pick_image(app: tauri::AppHandle) -> Option<String> {
+    use tauri_plugin_dialog::DialogExt;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_title("Choose a header image")
+        .add_filter(
+            "Images",
+            &["jpg", "jpeg", "png", "webp", "gif", "avif", "svg"],
+        )
+        .pick_file(move |file| {
+            let _ = tx.send(file);
+        });
+    rx.await
+        .ok()
+        .flatten()
+        .and_then(|f| f.into_path().ok())
+        .map(|p| p.display().to_string())
+}
+
 /// The signed-in Google address, if any.
 #[tauri::command]
 fn google_status(state: State<'_, Shared>) -> Option<String> {
@@ -565,6 +587,7 @@ pub fn run() {
     inherit_login_path();
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let config_dir = app.path().app_config_dir()?;
@@ -594,6 +617,7 @@ pub fn run() {
             calendar_today,
             google_status,
             header_image,
+            pick_image,
             google_connect,
             google_disconnect,
             google_calendars,

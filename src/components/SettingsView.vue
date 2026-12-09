@@ -74,6 +74,11 @@ function toggleGoogleCalendar(id: string) {
 }
 
 onMounted(loadGoogle);
+
+async function pickHeaderImage() {
+  const path = await api.pickImage();
+  if (path) draft.headerImage = path;
+}
 const saving = ref(false);
 const message = ref<{ ok: boolean; text: string } | null>(null);
 const accounts = reactive<Record<string, ClaudeAccount | string>>({});
@@ -379,11 +384,15 @@ async function save() {
       </div>
       <label>
         Dashboard header image
-        <input v-model="draft.headerImage" placeholder="~/Pictures/header.jpg" />
+        <div class="row">
+          <input v-model="draft.headerImage" placeholder="~/Pictures/header.jpg" />
+          <button @click="pickHeaderImage">Choose…</button>
+          <button v-if="draft.headerImage" @click="draft.headerImage = ''">Clear</button>
+        </div>
       </label>
       <p class="muted small">
         A picture on this Mac (JPEG, PNG, WebP, …) shown behind the sector dashboard's title, such as a game screenshot or
-        wallpaper. Wide images work best. Leave empty for the built-in starfield.
+        wallpaper. Wide images work best. Leave empty for the built-in starfield. Save to apply.
       </p>
     </section>
 

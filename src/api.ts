@@ -424,6 +424,7 @@ export const api = {
   githubStatus: () => invoke<GithubStatus>("github_status"),
   getOverview: (targetId: string) => invoke<Overview>("get_overview", { targetId }),
   calendarToday: () => invoke<CalendarEvent[]>("calendar_today"),
+  pickImage: () => invoke<string | null>("pick_image"),
   headerImage: () => invoke<string | null>("header_image"),
   googleStatus: () => invoke<string | null>("google_status"),
   googleConnect: (clientId: string, clientSecret: string) => invoke<string>("google_connect", { clientId, clientSecret }),
