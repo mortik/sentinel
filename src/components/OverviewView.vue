@@ -211,7 +211,41 @@ const LOOK: Record<string, { tone: string; icon: string }> = {
 };
 const look = (card: Card) => LOOK[card.key] ?? (card.type === "inbox" ? { tone: "var(--tone-4)", icon: "📨" } : { tone: "var(--tone-3)", icon: "🔭" });
 
-const cardStyle = (card: Card) => ({ "--tone": look(card).tone });
+// Click a card's heading to see it full screen; Esc or the backdrop closes it.
+const expanded = ref<string | null>(null);
+function toggleExpand(e: MouseEvent) {
+  const el = e.target as HTMLElement;
+  if (el.closest("button, input, select, a, label, textarea")) return;
+  const key = el.closest("h2")?.closest<HTMLElement>(".card-wrap")?.dataset.card;
+  if (key) expanded.value = expanded.value === key ? null : key;
+}
+
+// Card list heights the person dragged, kept across sectors and restarts.
+const HEIGHTS_KEY = "sentinel-card-heights";
+const heights = reactive<Record<string, number>>(JSON.parse(localStorage.getItem(HEIGHTS_KEY) ?? "{}"));
+const cardStyle = (card: Card) => ({
+  "--tone": look(card).tone,
+  ...(heights[card.key] ? { "--list-h": `${heights[card.key]}px` } : {}),
+});
+function startResize(e: PointerEvent, key: string) {
+  const list = (e.currentTarget as HTMLElement).parentElement?.querySelector("ul");
+  if (!list) return;
+  e.preventDefault();
+  const startY = e.clientY;
+  const startH = list.getBoundingClientRect().height;
+  const move = (m: PointerEvent) => (heights[key] = Math.max(120, Math.round(startH + m.clientY - startY)));
+  const up = () => {
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", up);
+    localStorage.setItem(HEIGHTS_KEY, JSON.stringify(heights));
+  };
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", up);
+}
+function resetHeight(key: string) {
+  delete heights[key];
+  localStorage.setItem(HEIGHTS_KEY, JSON.stringify(heights));
+}
 
 // A repo sector names its only repo in the header already.
 const showRepoBadge = computed(() => !props.target.scope.includes("/"));
@@ -400,11 +434,18 @@ function reviewBadge(i: Item) {
   }
 }
 
+const onKey = (e: KeyboardEvent) => {
+  if (e.key === "Escape") expanded.value = null;
+};
 onMounted(async () => {
+  window.addEventListener("keydown", onKey);
   await load();
   unlisten = await on("poll-done", load);
 });
-onUnmounted(() => unlisten?.());
+onUnmounted(() => {
+  window.removeEventListener("keydown", onKey);
+  unlisten?.();
+});
 </script>
 
 <template>
@@ -470,13 +511,16 @@ onUnmounted(() => unlisten?.());
       </span>
     </nav>
 
-    <div class="cols">
+    <div v-if="expanded" class="backdrop" @click="expanded = null" />
+    <div class="cols" @click="toggleExpand">
       <div v-for="(col, c) in columns" :key="c" class="col">
         <div
           v-for="card in col"
           :key="card.key"
           class="card-wrap"
+          :class="{ expanded: expanded === card.key }"
           :style="cardStyle(card)"
+          :data-card="card.key"
         >
           <section v-if="card.type === 'errors'" id="card-errors" class="card panel">
             <header class="row card-head">
@@ -641,6 +685,12 @@ onUnmounted(() => unlisten?.());
               </div>
             </div>
           </section>
+          <div
+            class="resizer"
+            title="Drag to resize · double-click to reset"
+            @pointerdown="startResize($event, card.key)"
+            @dblclick="resetHeight(card.key)"
+          />
         </div>
       </div>
     </div>
@@ -800,6 +850,70 @@ h2 {
   position: relative;
 }
 
+.card-wrap :deep(h2) {
+  cursor: pointer;
+}
+
+.resizer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -7px;
+  height: 12px;
+  cursor: ns-resize;
+  touch-action: none;
+  z-index: 2;
+}
+
+.resizer::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 4px;
+  width: 44px;
+  height: 4px;
+  margin-left: -22px;
+  border-radius: 2px;
+  background: var(--tone, var(--accent));
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.card-wrap:hover > .resizer::after {
+  opacity: 0.35;
+}
+
+.resizer:hover::after {
+  opacity: 0.85;
+}
+
+.card-wrap.expanded {
+  position: fixed;
+  inset: 40px 56px;
+  z-index: 40;
+  overflow-y: auto;
+}
+
+.card-wrap.expanded > :first-child {
+  min-height: 100%;
+}
+
+.card-wrap.expanded :deep(ul) {
+  max-height: none;
+}
+
+.card-wrap.expanded > .resizer {
+  display: none;
+}
+
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 39;
+  background: rgb(2 6 16 / 60%);
+  backdrop-filter: blur(2px);
+}
+
 .cols {
   display: grid;
   grid-template-columns: minmax(0, 1.6fr) minmax(320px, 1fr);
@@ -861,7 +975,7 @@ ul {
   list-style: none;
   margin: 0;
   padding: 0;
-  max-height: 400px;
+  max-height: var(--list-h, 400px);
   overflow-y: auto;
 }
 

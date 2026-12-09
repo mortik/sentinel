@@ -134,7 +134,7 @@ ul {
   list-style: none;
   margin: 0;
   padding: 0;
-  max-height: 440px;
+  max-height: var(--list-h, 400px);
   overflow-y: auto;
 }
 
