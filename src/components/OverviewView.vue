@@ -41,6 +41,8 @@ const appsignalUnlinked = computed(
 const overview = cached<Overview | null>(() => `overview:${props.target.id}`, null);
 const bumps = cached<Item[] | null>(() => `bumps:${props.target.id}`, null);
 const localRepos = cached<LocalRepo[]>(() => `local:${props.target.id}`, []);
+const googleConnected = ref(false);
+const hasCalendar = computed(() => googleConnected.value || !!props.config.calendarUrl?.trim());
 const calendar = cached<{ events: CalendarEvent[]; error: string | null }>(() => "calendar", { events: [], error: null });
 const loading = ref(false);
 const error = ref<string | null>(null);
@@ -90,7 +92,7 @@ const columns = computed<Card[][]>(() => {
   const section = (s: Section): Card => ({ key: s.key, type: "section", s });
   const left: Card[] = [];
   const right: Card[] = [
-    ...(props.config.calendarUrl?.trim() ? [{ key: "today", type: "today" } as Card] : []),
+    ...(hasCalendar.value ? [{ key: "today", type: "today" } as Card] : []),
     { key: "todos", type: "todos" },
   ];
   if (o?.errors || o?.errorsError || appsignalUnlinked.value) left.push({ key: "errors", type: "errors" });
@@ -420,7 +422,7 @@ async function load() {
       api.getOverview(props.target.id),
       api.getDependabot(props.target.id).catch(() => null),
       api.localRepos(props.target.id).catch(() => []),
-      props.config.calendarUrl?.trim()
+      hasCalendar.value
         ? api
             .calendarToday()
             .then((events) => (calendar.value = { events, error: null }))
@@ -547,6 +549,7 @@ const onKey = (e: KeyboardEvent) => {
 };
 onMounted(async () => {
   window.addEventListener("keydown", onKey);
+  googleConnected.value = !!(await api.googleStatus().catch(() => null));
   await load();
   unlisten = await on("poll-done", load);
 });

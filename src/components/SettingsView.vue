@@ -29,6 +29,51 @@ const props = defineProps<{ config: Config }>();
 const emit = defineEmits<{ saved: [config: Config] }>();
 
 const draft = reactive<Config>(JSON.parse(JSON.stringify(props.config)));
+draft.googleCalendars ??= [];
+
+const googleEmail = ref<string | null>(null);
+const googleBusy = ref(false);
+const googleError = ref<string | null>(null);
+const googleCalendarList = ref<{ id: string; name: string; primary: boolean }[]>([]);
+
+async function loadGoogle() {
+  googleEmail.value = await api.googleStatus();
+  googleCalendarList.value = googleEmail.value ? await api.googleCalendars().catch(() => []) : [];
+}
+
+async function connectGoogle() {
+  googleBusy.value = true;
+  googleError.value = null;
+  try {
+    // Later token refreshes read the client ID and secret from the saved config.
+    await save();
+    googleEmail.value = await api.googleConnect(draft.googleClientId, draft.googleClientSecret);
+    await loadGoogle();
+  } catch (e) {
+    googleError.value = String(e);
+  } finally {
+    googleBusy.value = false;
+  }
+}
+
+async function disconnectGoogle() {
+  googleBusy.value = true;
+  try {
+    await api.googleDisconnect();
+    googleEmail.value = null;
+    googleCalendarList.value = [];
+  } finally {
+    googleBusy.value = false;
+  }
+}
+
+function toggleGoogleCalendar(id: string) {
+  const i = draft.googleCalendars.indexOf(id);
+  if (i >= 0) draft.googleCalendars.splice(i, 1);
+  else draft.googleCalendars.push(id);
+}
+
+onMounted(loadGoogle);
 const saving = ref(false);
 const message = ref<{ ok: boolean; text: string } | null>(null);
 const accounts = reactive<Record<string, ClaudeAccount | string>>({});
@@ -405,19 +450,65 @@ async function save() {
         What <em>Run /deps</em> on the Dependabot page sends Claude for a repo's update queue, e.g. a skill such as
         <code>/deps</code>.
       </p>
-      <label>
-        Calendar (iCal address)
-        <input v-model="draft.calendarUrl" type="password" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics" autocomplete="off" />
-      </label>
+    </section>
+
+    <section class="card panel">
+      <h2>Calendar</h2>
+      <p class="muted small">
+        The sector dashboard's <em>Today</em> card shows today's events, the next one, and your free time until the workday ends.
+      </p>
       <label>
         Workday ends at
         <input v-model="draft.workdayEnd" type="time" />
       </label>
-      <p class="muted small">
-        The sector dashboard's <em>Today</em> card shows today's events from this feed, the next one, and your free time until the
-        workday ends. Use the calendar's secret iCal address (Google: Settings → your calendar → <em>Secret address in iCal
-        format</em>; Outlook: <em>Publish a calendar</em> → ICS). It is fetched at most every five minutes.
-      </p>
+      <h3>Google Calendar</h3>
+      <template v-if="googleEmail">
+        <div class="row">
+          <span>Connected as <strong>{{ googleEmail }}</strong></span>
+          <span class="spacer" />
+          <button :disabled="googleBusy" @click="disconnectGoogle">Disconnect</button>
+        </div>
+        <div v-if="googleCalendarList.length" class="field">
+          <span class="field-label">Calendars to show (your primary one when none is ticked)</span>
+          <label v-for="c in googleCalendarList" :key="c.id" class="check">
+            <input
+              type="checkbox"
+              :checked="draft.googleCalendars.includes(c.id)"
+              @change="toggleGoogleCalendar(c.id)"
+            />
+            {{ c.name }}<span v-if="c.primary" class="muted small"> · primary</span>
+          </label>
+          <p class="muted small">Save to apply.</p>
+        </div>
+      </template>
+      <template v-else>
+        <label>
+          OAuth client ID
+          <input v-model="draft.googleClientId" placeholder="….apps.googleusercontent.com" autocomplete="off" />
+        </label>
+        <label>
+          OAuth client secret
+          <input v-model="draft.googleClientSecret" type="password" autocomplete="off" />
+        </label>
+        <div class="row">
+          <button class="primary" :disabled="googleBusy || !draft.googleClientId.trim()" @click="connectGoogle">
+            {{ googleBusy ? "Waiting for Google…" : "Connect Google Calendar" }}
+          </button>
+        </div>
+        <p class="muted small">
+          One-time setup in the <a href="#" @click.prevent="openUrl('https://console.cloud.google.com/apis/credentials')">Google Cloud
+          console</a>: enable the <em>Google Calendar API</em>, set up the OAuth consent screen (internal for a Workspace account,
+          or external with yourself as a test user), then create an OAuth client ID of type <em>Desktop app</em> and paste its ID
+          and secret here. Sentinel asks only for read-only calendar access; the sign-in token stays on this machine.
+        </p>
+      </template>
+      <p v-if="googleError" class="error">{{ googleError }}</p>
+      <h3>Or an iCal address</h3>
+      <label>
+        iCal address
+        <input v-model="draft.calendarUrl" type="password" placeholder="https://…/basic.ics" autocomplete="off" />
+      </label>
+      <p class="muted small">Used when Google Calendar is not connected: any calendar's secret iCal (ICS) address.</p>
     </section>
 
     <section class="card panel">

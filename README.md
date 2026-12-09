@@ -15,7 +15,7 @@ For each target (an org such as `fleetyards`, or a repo such as `fleetyards/flee
 - **Claude runs** — this sector's running and blocked runs, then the ones from the last day; a click opens the run
 - **Milestones** — the next ten open milestones with open issues across the sector's repos, by due date, with their progress; your issues first, then unassigned ones
 - **Epics** — open issues of type `Epic`, grouped by their project Status, with sub-issue progress (the card stays hidden when there are none)
-- **Today** — with a calendar's secret iCal address in Settings → General: today's events (recurring ones included), the meeting you're in or the next one, a *Join* button for Meet/Zoom/Teams links, and your free time in blocks of 30 minutes or more until the workday ends. The feed is fetched at most every five minutes
+- **Today** — today's events from Google Calendar, or else from any calendar's secret iCal address: the meeting you're in or the next one, a *Join* button for Meet/Zoom/Teams links, and your free time in blocks of 30 minutes or more until the workday ends. Google events you declined, cancelled ones, working-location and out-of-office entries are left out. Set it up in Settings → Calendar (see below)
 - **Local repos** — for each configured checkout: its branch, uncommitted changes and commits ahead of or behind its upstream, local branches with commits on no remote, and branches whose remote branch is gone (usually merged). *Delete N gone branches* asks for a second click and deletes only branches that are still gone and not checked out
 - **Dependency bumps** — open Dependabot PRs, each with *Check bump* to have Claude read the changelog and say whether it is safe to merge
 
@@ -56,6 +56,16 @@ Follow-ups resume the same Claude session in the same worktree and continue the 
 **Start in terminal** in the *Claude* / *Ask Claude…* dialog skips the headless run: it sets up a worktree the same way and opens an interactive `claude` there with your prompt (or none). Nothing is recorded under Runs, and the worktree stays until you remove it.
 
 **Open in terminal** continues a run's session interactively (`claude --resume`) in its worktree, with the sector's Claude account and model, so Claude asks for permissions as usual. It opens the system terminal (Terminal.app, `x-terminal-emulator`, `cmd`), an Orca tab, Warp (through a launch configuration Sentinel rewrites, `sentinel.yaml`), or a custom command with `{dir}`, `{command}` and `{title}` (Settings → General).
+
+### Google Calendar
+
+Settings → Calendar → *Connect Google Calendar* signs in with Google in your browser and asks only for read-only calendar access. It needs an OAuth client of your own, set up once in the [Google Cloud console](https://console.cloud.google.com/apis/credentials):
+
+1. Create or pick a project and enable the **Google Calendar API**.
+2. Configure the OAuth consent screen: *Internal* for a Google Workspace account, or *External* with your own address as a test user.
+3. Create an OAuth client ID of type **Desktop app** and paste its ID and secret into Settings.
+
+The sign-in token is kept in `google.json` in Sentinel's data folder, readable only by you, not in the config. Afterwards you can tick which calendars the Today card shows (your primary one when none is ticked). *Disconnect* revokes the token. A Workspace admin can block third-party access to calendars; then use the iCal address instead.
 
 ### One Claude account per target
 

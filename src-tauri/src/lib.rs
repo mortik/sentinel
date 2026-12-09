@@ -4,6 +4,7 @@ mod claude;
 mod config;
 mod db;
 mod github;
+mod google;
 mod inputs;
 mod local;
 mod poller;
@@ -66,15 +67,77 @@ async fn get_overview(state: State<'_, Shared>, target_id: String) -> CmdResult<
         .map_err(err)
 }
 
+/// Today's events: from Google Calendar once connected, else from the iCal address.
 #[tauri::command]
 async fn calendar_today(state: State<'_, Shared>) -> CmdResult<Vec<calendar::Event>> {
-    let url = state.config().calendar_url;
-    if url.trim().is_empty() {
+    let cfg = state.config();
+    let http = reqwest::Client::new();
+    if let Some(session) = google::session(&state.data_dir) {
+        return google::today(
+            &http,
+            &session,
+            &cfg.google_client_id,
+            &cfg.google_client_secret,
+            &cfg.google_calendars,
+        )
+        .await
+        .map_err(err);
+    }
+    if cfg.calendar_url.trim().is_empty() {
         return Ok(Vec::new());
     }
-    calendar::today(&reqwest::Client::new(), &url)
+    calendar::today(&http, &cfg.calendar_url).await.map_err(err)
+}
+
+/// The signed-in Google address, if any.
+#[tauri::command]
+fn google_status(state: State<'_, Shared>) -> Option<String> {
+    google::session(&state.data_dir).map(|s| s.email)
+}
+
+#[tauri::command]
+async fn google_connect(
+    app: tauri::AppHandle,
+    state: State<'_, Shared>,
+    client_id: String,
+    client_secret: String,
+) -> CmdResult<String> {
+    use tauri_plugin_opener::OpenerExt;
+    google::connect(
+        &reqwest::Client::new(),
+        &state.data_dir,
+        &client_id,
+        &client_secret,
+        |url| {
+            app.opener()
+                .open_url(url, None::<&str>)
+                .map_err(|e| anyhow::anyhow!("{e}"))
+        },
+    )
+    .await
+    .map_err(err)
+}
+
+#[tauri::command]
+async fn google_disconnect(state: State<'_, Shared>) -> CmdResult<()> {
+    google::disconnect(&reqwest::Client::new(), &state.data_dir)
         .await
         .map_err(err)
+}
+
+#[tauri::command]
+async fn google_calendars(state: State<'_, Shared>) -> CmdResult<Vec<google::CalendarInfo>> {
+    let cfg = state.config();
+    let session =
+        google::session(&state.data_dir).ok_or_else(|| "Not connected to Google".to_string())?;
+    google::calendars(
+        &reqwest::Client::new(),
+        &session,
+        &cfg.google_client_id,
+        &cfg.google_client_secret,
+    )
+    .await
+    .map_err(err)
 }
 
 #[tauri::command]
@@ -497,6 +560,10 @@ pub fn run() {
             get_viewer,
             local_repos,
             calendar_today,
+            google_status,
+            google_connect,
+            google_disconnect,
+            google_calendars,
             delete_gone_branches,
             github_status,
             get_overview,

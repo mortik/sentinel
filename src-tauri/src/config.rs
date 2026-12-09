@@ -20,6 +20,11 @@ pub struct Config {
     pub calendar_url: String,
     /// Local time, `HH:MM`, until which the Today card counts free time.
     pub workday_end: String,
+    /// OAuth client (type "Desktop app") for reading Google Calendar.
+    pub google_client_id: String,
+    pub google_client_secret: String,
+    /// Calendars the Today card reads; empty = your primary calendar.
+    pub google_calendars: Vec<String>,
     pub targets: Vec<Target>,
     pub inputs: Vec<Input>,
     pub schedules: Vec<Schedule>,
@@ -92,6 +97,9 @@ impl Default for Config {
             telegram: TelegramConfig::default(),
             calendar_url: String::new(),
             workday_end: "18:00".into(),
+            google_client_id: String::new(),
+            google_client_secret: String::new(),
+            google_calendars: Vec::new(),
             targets: Vec::new(),
             inputs: Vec::new(),
             schedules: Vec::new(),

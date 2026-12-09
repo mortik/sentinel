@@ -67,6 +67,9 @@ export interface Config {
   telegram: TelegramConfig;
   calendarUrl: string;
   workdayEnd: string;
+  googleClientId: string;
+  googleClientSecret: string;
+  googleCalendars: string[];
   targets: Target[];
   inputs: Input[];
   schedules: Schedule[];
@@ -420,6 +423,10 @@ export const api = {
   githubStatus: () => invoke<GithubStatus>("github_status"),
   getOverview: (targetId: string) => invoke<Overview>("get_overview", { targetId }),
   calendarToday: () => invoke<CalendarEvent[]>("calendar_today"),
+  googleStatus: () => invoke<string | null>("google_status"),
+  googleConnect: (clientId: string, clientSecret: string) => invoke<string>("google_connect", { clientId, clientSecret }),
+  googleDisconnect: () => invoke<void>("google_disconnect"),
+  googleCalendars: () => invoke<{ id: string; name: string; primary: boolean }[]>("google_calendars"),
   localRepos: (targetId: string) => invoke<LocalRepo[]>("local_repos", { targetId }),
   deleteGoneBranches: (targetId: string, repo: string, branches: string[]) =>
     invoke<string[]>("delete_gone_branches", { targetId, repo, branches }),
