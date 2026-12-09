@@ -4,7 +4,7 @@ import type { UnlistenFn } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, on, reposOfTarget, timeAgo, type Config, type Run, type Todo } from "../api";
 
-const props = defineProps<{ config: Config; targetId?: string | null; compact?: boolean; icon?: string }>();
+const props = defineProps<{ config: Config; targetId?: string | null; compact?: boolean }>();
 const emit = defineEmits<{ "run-started": [run: Run] }>();
 
 const todos = ref<Todo[]>([]);
@@ -105,7 +105,7 @@ onUnmounted(() => unlisten?.());
 <template>
   <section class="panel todos" :class="{ compact }">
     <header class="row head">
-      <h2><span v-if="icon" class="ico" aria-hidden="true">{{ icon }}</span>Todos</h2>
+      <h2>Todos</h2>
       <span class="count" :class="{ zero: !openCount }">[{{ String(openCount).padStart(2, "0") }}]</span>
       <span class="spacer" />
       <select v-if="!scoped && !compact" v-model="sectorFilter" class="sector-filter">
@@ -191,21 +191,21 @@ onUnmounted(() => unlisten?.());
 <style scoped>
 .head {
   padding: 10px 14px;
-  border-bottom: var(--head-rule-w) solid color-mix(in srgb, var(--tone, var(--accent)) var(--head-rule-mix), var(--border));
-  background: linear-gradient(90deg, color-mix(in srgb, var(--tone, var(--accent)) var(--head-tint), transparent), transparent 75%);
+  border-bottom: var(--head-rule-w) solid color-mix(in srgb, var(--accent) var(--head-rule-mix), var(--border));
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) var(--head-tint), transparent), transparent 75%);
 }
 
 h2 {
   margin: 0;
   font-size: 14px;
-  color: var(--tone, var(--accent));
+  color: var(--accent);
 }
 
 .count {
   font-family: var(--font-mono);
   font-size: 13px;
   font-weight: 600;
-  color: var(--tone, var(--accent));
+  color: var(--accent);
   text-shadow: var(--glow);
 }
 

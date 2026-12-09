@@ -12,11 +12,6 @@
  */
 :root,
 [data-theme="holo"] {
-  --tone-1: #3ee6ff;
-  --tone-2: #ff6bd5;
-  --tone-3: #ffb547;
-  --tone-4: #a78bfa;
-  --tone-5: #3dffa8;
   --head-tint: 10%;
   --head-rule-w: 1px;
   --head-rule-mix: 0%;
@@ -72,11 +67,6 @@
 }
 
 [data-theme="classic"] {
-  --tone-1: #4493f8;
-  --tone-2: #db61a2;
-  --tone-3: #d29922;
-  --tone-4: #a371f7;
-  --tone-5: #3fb950;
   --head-tint: 10%;
   --head-rule-w: 1px;
   --head-rule-mix: 0%;
@@ -129,11 +119,6 @@
 /* Solarized (Ethan Schoonover), light. Body text uses base02/base01 instead of
    base00 so long text keeps AA contrast on base3. */
 [data-theme="solarized-light"] {
-  --tone-1: #268bd2;
-  --tone-2: #d33682;
-  --tone-3: #b58900;
-  --tone-4: #6c71c4;
-  --tone-5: #859900;
   --head-tint: 12%;
   --head-rule-w: 2px;
   --head-rule-mix: 70%;
@@ -185,11 +170,6 @@
 
 /* Bright and colourful: white cards on a pale sky, each card in its own tone. */
 [data-theme="daylight"] {
-  --tone-1: #0e93ad;
-  --tone-2: #d93a74;
-  --tone-3: #d98a00;
-  --tone-4: #7356d1;
-  --tone-5: #23935b;
   --head-tint: 16%;
   --head-rule-w: 3px;
   --head-rule-mix: 100%;
@@ -473,20 +453,6 @@ pre {
   border-radius: var(--radius);
   backdrop-filter: var(--panel-blur);
   box-shadow: var(--panel-shadow);
-}
-
-/* A card's icon tile in its header. */
-.ico {
-  display: inline-grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  margin-right: 9px;
-  vertical-align: -6px;
-  font-size: 13px;
-  border-radius: 7px;
-  background: color-mix(in srgb, var(--tone, var(--accent)) 16%, var(--bg-raised));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone, var(--accent)) 35%, transparent);
 }
 
 .panel::before,

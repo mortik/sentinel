@@ -218,23 +218,6 @@ function jump(entry: NowEntry) {
   setTimeout(() => node.classList.remove("flash"), 1800);
 }
 
-const LOOK: Record<string, { tone: string; icon: string }> = {
-  errors: { tone: "var(--bad)", icon: "🚨" },
-  reviews: { tone: "var(--tone-2)", icon: "👀" },
-  myPrs: { tone: "var(--tone-1)", icon: "🚀" },
-  runs: { tone: "var(--tone-1)", icon: "🤖" },
-  milestones: { tone: "var(--tone-2)", icon: "🏁" },
-  epics: { tone: "var(--tone-4)", icon: "🪐" },
-  local: { tone: "var(--tone-1)", icon: "🧹" },
-  today: { tone: "var(--tone-3)", icon: "🗓️" },
-  bumps: { tone: "var(--tone-3)", icon: "🧩" },
-  mentioned: { tone: "var(--tone-4)", icon: "💬" },
-  assigned: { tone: "var(--tone-3)", icon: "📌" },
-  todos: { tone: "var(--tone-5)", icon: "✅" },
-  nextRelease: { tone: "var(--tone-5)", icon: "📦" },
-  unassigned: { tone: "var(--tone-3)", icon: "🛰️" },
-};
-const look = (card: Card) => LOOK[card.key] ?? (card.type === "inbox" ? { tone: "var(--tone-4)", icon: "📨" } : { tone: "var(--tone-3)", icon: "🔭" });
 
 // Click a card's heading to see it full screen; Esc or the backdrop closes it.
 const expanded = ref<string | null>(null);
@@ -248,10 +231,7 @@ function toggleExpand(e: MouseEvent) {
 // Card list heights the person dragged, kept across sectors and restarts.
 const HEIGHTS_KEY = "sentinel-card-heights";
 const heights = reactive<Record<string, number>>(JSON.parse(localStorage.getItem(HEIGHTS_KEY) ?? "{}"));
-const cardStyle = (card: Card) => ({
-  "--tone": look(card).tone,
-  ...(heights[card.key] ? { "--list-h": `${heights[card.key]}px` } : {}),
-});
+const cardStyle = (card: Card) => (heights[card.key] ? { "--list-h": `${heights[card.key]}px` } : {});
 function startResize(e: PointerEvent, key: string) {
   const list = (e.currentTarget as HTMLElement).parentElement?.querySelector("ul");
   if (!list) return;
@@ -659,8 +639,7 @@ onUnmounted(() => {
           <section v-if="card.type === 'errors'" id="card-errors" class="card panel">
             <header class="row card-head">
               <h2>
-                <span class="ico" aria-hidden="true">{{ look(card).icon }}</span
-                >{{ overview?.errors?.deploy || appsignalUnlinked ? "Errors this release" : "Open errors" }}
+                {{ overview?.errors?.deploy || appsignalUnlinked ? "Errors this release" : "Open errors" }}
               </h2>
               <span class="count" :class="{ zero: !overview?.errors?.incidents.length }">
                 [{{ String(overview?.errors?.incidents.length ?? 0).padStart(2, "0") }}]
@@ -718,13 +697,12 @@ onUnmounted(() => {
             v-else-if="card.type === 'inbox'"
             :id="`card-${card.input.id}`"
             :input="card.input"
-            :icon="look(card).icon"
             @count="(c) => (inboxCounts[card.input.id] = c)"
             @ask="askInbox"
           />
           <section v-else-if="card.type === 'today'" id="card-today" class="card panel">
             <header class="row card-head">
-              <h2><span class="ico" aria-hidden="true">{{ look(card).icon }}</span>Today</h2>
+              <h2>Today</h2>
               <span class="count" :class="{ zero: !calendar.events.length }">[{{ String(calendar.events.length).padStart(2, "0") }}]</span>
               <span class="spacer" />
               <span class="muted small hint">{{ new Date(now).toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" }) }}</span>
@@ -764,7 +742,7 @@ onUnmounted(() => {
           </section>
           <section v-else-if="card.type === 'local'" id="card-local" class="card panel">
             <header class="row card-head">
-              <h2><span class="ico" aria-hidden="true">{{ look(card).icon }}</span>Local repos</h2>
+              <h2>Local repos</h2>
               <span class="spacer" />
               <span class="muted small hint">Your checkouts: uncommitted work, unpushed branches, branches whose remote is gone</span>
             </header>
@@ -811,7 +789,7 @@ onUnmounted(() => {
           </section>
           <section v-else-if="card.type === 'milestones'" id="card-milestones" class="card panel">
             <header class="row card-head">
-              <h2><span class="ico" aria-hidden="true">{{ look(card).icon }}</span>Milestones</h2>
+              <h2>Milestones</h2>
               <span class="count">[{{ String(overview?.milestones?.length ?? 0).padStart(2, "0") }}]</span>
               <span class="spacer" />
               <span class="muted small hint">Next open milestones by due date; your issues first, then unassigned</span>
@@ -855,7 +833,7 @@ onUnmounted(() => {
           </section>
           <section v-else-if="card.type === 'epics'" id="card-epics" class="card panel">
             <header class="row card-head">
-              <h2><span class="ico" aria-hidden="true">{{ look(card).icon }}</span>Epics</h2>
+              <h2>Epics</h2>
               <span class="count">[{{ String(overview?.epics?.length ?? 0).padStart(2, "0") }}]</span>
               <span class="spacer" />
               <span class="muted small hint">Open epics by project status, with their sub-issues</span>
@@ -891,7 +869,7 @@ onUnmounted(() => {
           </section>
           <section v-else-if="card.type === 'runs'" id="card-runs" class="card panel">
             <header class="row card-head">
-              <h2><span class="ico" aria-hidden="true">{{ look(card).icon }}</span>Claude runs</h2>
+              <h2>Claude runs</h2>
               <span class="count" :class="{ zero: !sectorRuns.length }">[{{ String(sectorRuns.length).padStart(2, "0") }}]</span>
               <span class="spacer" />
               <span class="muted small hint">Running and blocked runs, then the last day's</span>
@@ -918,13 +896,12 @@ onUnmounted(() => {
             id="card-todos"
             :config="config"
             :target-id="target.id"
-            :icon="look(card).icon"
             compact
             @run-started="(r) => emit('run-started', r)"
           />
           <section v-else :id="`card-${card.s.key}`" class="card panel">
             <header class="row card-head">
-              <h2><span class="ico" aria-hidden="true">{{ look(card).icon }}</span>{{ card.s.title }}</h2>
+              <h2>{{ card.s.title }}</h2>
               <span class="count" :class="{ zero: !card.s.items.length }">[{{ String(card.s.items.length).padStart(2, "0") }}]</span>
               <span class="spacer" />
               <span class="muted small hint" :title="card.s.hint">{{ card.s.hint }}</span>
@@ -1078,7 +1055,7 @@ h1 {
 h2 {
   margin: 0;
   font-size: 14px;
-  color: var(--tone, var(--accent));
+  color: var(--accent);
 }
 
 .small {
@@ -1199,7 +1176,7 @@ h2 {
   height: 4px;
   margin-left: -22px;
   border-radius: 2px;
-  background: var(--tone, var(--accent));
+  background: var(--accent);
   opacity: 0;
   transition: opacity 0.15s;
 }
@@ -1261,8 +1238,8 @@ h2 {
 
 .card-head {
   padding: 10px 14px;
-  border-bottom: var(--head-rule-w) solid color-mix(in srgb, var(--tone, var(--accent)) var(--head-rule-mix), var(--border));
-  background: linear-gradient(90deg, color-mix(in srgb, var(--tone, var(--accent)) var(--head-tint), transparent), transparent 75%);
+  border-bottom: var(--head-rule-w) solid color-mix(in srgb, var(--accent) var(--head-rule-mix), var(--border));
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) var(--head-tint), transparent), transparent 75%);
 }
 
 .hint {
@@ -1282,7 +1259,7 @@ h2 {
   font-family: var(--font-mono);
   font-size: 13px;
   font-weight: 600;
-  color: var(--tone, var(--accent));
+  color: var(--accent);
   text-shadow: var(--glow);
 }
 
@@ -1333,7 +1310,7 @@ ul {
   padding: 9px 14px;
   font-size: 13px;
   border-bottom: 1px solid rgb(var(--accent-rgb) / 7%);
-  background: color-mix(in srgb, var(--tone, var(--accent)) 6%, transparent);
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
 }
 
 .event {
@@ -1354,8 +1331,8 @@ ul {
 }
 
 .event.live {
-  box-shadow: inset 3px 0 0 var(--tone, var(--accent));
-  background: color-mix(in srgb, var(--tone, var(--accent)) 8%, transparent);
+  box-shadow: inset 3px 0 0 var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
 .event-time {
@@ -1431,13 +1408,13 @@ ul {
   height: 5px;
   border-radius: 3px;
   overflow: hidden;
-  background: color-mix(in srgb, var(--tone, var(--accent)) 15%, transparent);
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
 }
 
 .progress > span {
   display: block;
   height: 100%;
-  background: var(--tone, var(--accent));
+  background: var(--accent);
 }
 
 .more {
