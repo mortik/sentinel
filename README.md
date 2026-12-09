@@ -61,6 +61,7 @@ Settings → *Check login* shows which account a directory is signed in to.
 ### Starting a run
 
 - **Dashboard**: the *Claude* button on any item, or *Ask Claude…* for a whole repo.
+  Rows whose state calls for one next step start it in one click, without the dialog: *Fix CI* on your PR with failing checks, *Address review* on your PR with changes requested, *Review* on a review request (the review stays local; nothing is posted).
 - **GitHub comment**: write a comment whose line starts with the trigger (default `/claude`):
 
   ```

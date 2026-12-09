@@ -184,6 +184,39 @@ function jump(entry: NowEntry) {
   setTimeout(() => node.classList.remove("flash"), 1800);
 }
 
+const PROMPT = {
+  review: "Review this pull request. Point out bugs and risky changes, with file:line references.",
+  fixCi: "Fix the failing CI checks on this PR and push the fix to its branch.",
+  address: "Address the unresolved review comments on this PR and push the changes.",
+};
+
+// The one next step a row's state calls for, started without the dialog.
+function quickAction(i: Item, card: string) {
+  if (i.kind !== "pr") return null;
+  if (card === "myPrs" && checksFailing(i))
+    return { label: "Fix CI", prompt: PROMPT.fixCi, title: "Start a Claude run that fixes the failing checks and pushes to the PR branch" };
+  if (card === "myPrs" && i.reviewDecision === "CHANGES_REQUESTED")
+    return { label: "Address review", prompt: PROMPT.address, title: "Start a Claude run that addresses the review comments and pushes" };
+  if (card === "reviews")
+    return { label: "Review", prompt: PROMPT.review, title: "Start a Claude run that reviews this PR locally; nothing is posted to GitHub" };
+  return null;
+}
+
+const quickStarting = ref<string | null>(null);
+
+async function startQuick(i: Item, prompt: string) {
+  if (quickStarting.value) return;
+  quickStarting.value = i.url;
+  error.value = null;
+  try {
+    emit("run-started", await api.startRun(props.target.id, i.repo, i.number, prompt));
+  } catch (e) {
+    error.value = String(e);
+  } finally {
+    quickStarting.value = null;
+  }
+}
+
 const presets = computed(() => {
   if (asking.value?.inbox) return inboxPresets;
   const item = asking.value?.item;
@@ -195,9 +228,9 @@ const presets = computed(() => {
     ];
   if (item.kind === "pr")
     return [
-      "Review this pull request. Point out bugs and risky changes, with file:line references.",
-      "Fix the failing CI checks on this PR and push the fix to its branch.",
-      "Address the unresolved review comments on this PR and push the changes.",
+      PROMPT.review,
+      PROMPT.fixCi,
+      PROMPT.address,
     ];
   return [
     "Triage this issue: is it clear, reproducible, and where in the code would the fix go?",
@@ -508,6 +541,15 @@ onUnmounted(() => unlisten?.());
                 >
                   🔔
                 </button>
+                <button
+                  v-if="quickAction(i, card.s.key)"
+                  class="quick-btn nowrap"
+                  :title="quickAction(i, card.s.key)!.title"
+                  :disabled="!!quickStarting"
+                  @click="startQuick(i, quickAction(i, card.s.key)!.prompt)"
+                >
+                  {{ quickStarting === i.url ? "Starting…" : quickAction(i, card.s.key)!.label }}
+                </button>
                 <button class="ask-btn" title="Start a Claude run on this item" @click="ask(i)">Claude</button>
               </li>
             </ul>
@@ -807,6 +849,11 @@ ul {
   font-size: 11px;
   padding: 3px 10px;
   opacity: 0;
+}
+
+.quick-btn {
+  font-size: 11px;
+  padding: 3px 10px;
 }
 
 .watch-btn {
