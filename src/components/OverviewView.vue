@@ -16,6 +16,7 @@ import {
   type ErrorIncident,
   type InboxItem,
   type Item,
+  type MergedPr,
   type Overview,
   type Run,
   type Target,
@@ -147,6 +148,14 @@ const nowGroups = computed<NowGroup[]>(() => {
         .filter((e) => e.new)
         .map((e) => ({ text: `#${e.number}`, title: `${e.name}${e.message ? `: ${e.message}` : ""}`, target: `error:${e.number}` })),
     },
+    {
+      label: "Main red",
+      cls: "bad",
+      card: "myPrs",
+      entries: (o?.merged ?? [])
+        .filter((m) => m.status === "red")
+        .map((m) => ({ text: `#${m.number}`, title: `${m.repo}#${m.number} ${m.title} turned the default branch red`, target: `merged:${m.url}` })),
+    },
     { label: "Checks failing", cls: "bad", card: "myPrs", entries: mine.filter(checksFailing).map(prEntry) },
     { label: "Conflict", cls: "bad", card: "myPrs", entries: mine.filter((i) => i.mergeable === "CONFLICTING").map(prEntry) },
     {
@@ -189,6 +198,14 @@ function jump(entry: NowEntry) {
   node.classList.add("flash");
   setTimeout(() => node.classList.remove("flash"), 1800);
 }
+
+const MERGED: Record<MergedPr["status"], { cls: string; text: string; title: string }> = {
+  red: { cls: "bad", text: "broke main", title: "The merge commit's checks failed, the commit before passed, and the branch has not been green since" },
+  alreadyRed: { cls: "warn", text: "was red", title: "The merge commit's checks failed, but so did the commit before" },
+  fixed: { cls: "ok", text: "green again", title: "The merge commit's checks failed; the branch is green again" },
+  pending: { cls: "warn", text: "CI running", title: "Checks on the merge commit are still running" },
+  green: { cls: "ok", text: "green", title: "Checks on the merge commit passed" },
+};
 
 const PROMPT = {
   review: "Review this pull request. Point out bugs and risky changes, with file:line references.",
@@ -569,6 +586,24 @@ onUnmounted(() => unlisten?.());
                 <button class="ask-btn" title="Start a Claude run on this item" @click="ask(i)">Claude</button>
               </li>
             </ul>
+            <div v-if="card.s.key === 'myPrs' && overview?.merged?.length" class="merged">
+              <div class="hud-label merged-label">Recently merged · CI on the default branch</div>
+              <div
+                v-for="m in overview.merged"
+                :key="m.url"
+                class="item merged-item"
+                :class="{ broke: m.status === 'red' }"
+                :data-key="`merged:${m.url}`"
+                role="link"
+                tabindex="0"
+                @click="openUrl(m.url)"
+                @keydown.enter="openUrl(m.url)"
+              >
+                <span class="badge" :class="MERGED[m.status].cls" :title="MERGED[m.status].title">{{ MERGED[m.status].text }}</span>
+                <span class="merged-title">{{ m.title }}</span>
+                <span class="mono muted nowrap">{{ m.repo }}#{{ m.number }} · T-{{ timeAgo(m.mergedAt) }}</span>
+              </div>
+            </div>
           </section>
         </template>
       </div>
@@ -865,6 +900,33 @@ ul {
   font-size: 11px;
   padding: 3px 10px;
   opacity: 0;
+}
+
+.merged {
+  border-top: 1px solid var(--border);
+  padding-top: 6px;
+}
+
+.merged-label {
+  padding: 4px 14px;
+}
+
+.merged-item {
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.merged-item.broke {
+  box-shadow: inset 3px 0 0 var(--bad);
+  background: color-mix(in srgb, var(--bad) 7%, transparent);
+}
+
+.merged-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .quick-btn {

@@ -9,10 +9,11 @@ For each target (an org such as `fleetyards`, or a repo such as `fleetyards/flee
 - **Reviews** — open PRs waiting on your review, then PRs to **re-review**: someone else's open PR you reviewed or commented on, without a new review request, that got new commits or replies from people since your latest review or comment. PRs you approved are left out.
 - **Assigned to you** — open issues assigned to you
 - **Your pull requests** — with CI, review and merge state; ones ready to merge (green, approved, no conflict, not already on auto-merge or in the queue) come first, then ones with failing checks, a conflict or changes requested
+  - **Recently merged** under them: your PRs merged into the default branch in the last day, with the CI of their merge commit. *Broke main* means the merge commit failed, the commit before passed, and the branch has not been green since; otherwise *was red*, *green again*, *CI running* or *green*. Red and running merges stay for three days.
 - **Mentions** — open items mentioning you that are not yours, until you comment or review after the latest mention (bots and items already in review requests are left out)
 - **Unassigned issues** — open issues nobody has picked up
 
-A **Now** strip above the cards lists what needs you, most urgent first: runs of this sector blocked on a tool call in the last two days, new errors from this deploy, your PRs with failing checks, a conflict, changes requested or ready to merge, review requests, PRs to re-review, mentions and inbox cards with open items. Each entry jumps to its row (or opens the run); a group of more than three becomes one jump to its card.
+A **Now** strip above the cards lists what needs you, most urgent first: runs of this sector blocked on a tool call in the last two days, new errors from this deploy, a merge of yours that broke the default branch, your PRs with failing checks, a conflict, changes requested or ready to merge, review requests, PRs to re-review, mentions and inbox cards with open items. Each entry jumps to its row (or opens the run); a group of more than three becomes one jump to its card.
 
 Cards keep their place on every poll. The left column holds what needs you: errors, reviews, your PRs, mentions, inbox cards and assigned issues. The right column holds todos, the next release and the issue lists. Below 980 px wide they stack into one column.
 

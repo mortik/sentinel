@@ -250,9 +250,21 @@ export interface Overview {
   unassigned: Item[];
   views: ViewResult[];
   nextRelease: NextRelease[];
+  merged?: MergedPr[];
   errors: AppErrors | null;
   errorsError: string | null;
   fetchedAt: string;
+}
+
+/** Your PR merged into the default branch, with the CI of its merge commit. */
+export interface MergedPr {
+  repo: string;
+  number: number;
+  title: string;
+  url: string;
+  mergedAt: string;
+  /** `red`: this merge turned the branch red and it has not been green since. */
+  status: "red" | "alreadyRed" | "fixed" | "pending" | "green";
 }
 
 export interface ErrorIncident {

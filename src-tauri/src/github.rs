@@ -249,9 +249,24 @@ pub struct Overview {
     pub unassigned: Vec<Item>,
     pub views: Vec<ViewResult>,
     pub next_release: Vec<NextRelease>,
+    pub merged: Vec<MergedPr>,
     pub errors: Option<crate::appsignal::AppErrors>,
     pub errors_error: Option<String>,
     pub fetched_at: String,
+}
+
+/// Your PR merged into its repo's default branch, with the CI of its merge commit.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MergedPr {
+    pub repo: String,
+    pub number: i64,
+    pub title: String,
+    pub url: String,
+    pub merged_at: String,
+    /// `red`: this merge turned the branch red and it has not been green since.
+    /// `alreadyRed`, `fixed`, `pending` or `green` otherwise.
+    pub status: String,
 }
 
 /// What the next release of a repo will carry: issues completed since its
@@ -412,6 +427,28 @@ fn rereview(node: &Value, login: &str) -> Option<Rereview> {
         new_commits,
         replies,
         verdict,
+    })
+}
+
+const MERGED_RED_DAYS: i64 = 3;
+
+fn merged_status(n: &Value) -> Option<&'static str> {
+    let state = |ptr: &str| n.pointer(ptr).and_then(Value::as_str);
+    let red = |st: Option<&str>| matches!(st, Some("FAILURE" | "ERROR"));
+    let merge = state("/mergeCommit/statusCheckRollup/state");
+    n.pointer("/mergeCommit/oid")?;
+    Some(match merge {
+        Some("PENDING" | "EXPECTED") => "pending",
+        st if red(st) => {
+            if red(state("/mergeCommit/parents/nodes/0/statusCheckRollup/state")) {
+                "alreadyRed"
+            } else if state("/repository/defaultBranchRef/target/statusCheckRollup/state") == Some("SUCCESS") {
+                "fixed"
+            } else {
+                "red"
+            }
+        }
+        _ => "green",
     })
 }
 
@@ -690,7 +727,7 @@ impl Gh {
 
     pub async fn overview(&self, target: &crate::config::Target) -> Result<Overview> {
         let qualifier = target.search_qualifier();
-        let (main, views, next_release) = tokio::join!(
+        let (main, views, next_release, merged) = tokio::join!(
             self.main_sections(&qualifier),
             async {
                 let mut out = Vec::new();
@@ -699,9 +736,12 @@ impl Gh {
                 }
                 out
             },
-            self.next_release(target, None)
+            self.next_release(target, None),
+            self.recent_merges(&qualifier)
         );
         let mut o = main?;
+        o.merged = merged.unwrap_or_default();
+        o.merged.retain(|m| target.covers(&m.repo));
         o.views = views;
         // A section of its own; failing to fetch it must not blank the rest.
         o.next_release = next_release.unwrap_or_default();
@@ -734,6 +774,51 @@ impl Gh {
         .flat_map(|(why, items)| items.into_iter().map(move |i| (why, i)))
         .filter(|(_, i)| target.covers(&i.repo))
         .collect())
+    }
+
+    /// Your PRs merged into the default branch: the last day, and up to three
+    /// days while their merge commit's CI is red or still running.
+    async fn recent_merges(&self, qualifier: &str) -> Result<Vec<MergedPr>> {
+        let now = chrono::Utc::now();
+        let since = (now - chrono::Duration::days(MERGED_RED_DAYS))
+            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        let data = self
+            .graphql(
+                r#"query($q: String!) {
+                  search(type: ISSUE, query: $q, first: 30) { nodes { ... on PullRequest {
+                    number title url mergedAt baseRefName
+                    repository { nameWithOwner defaultBranchRef { name target { ... on Commit { oid statusCheckRollup { state } } } } }
+                    mergeCommit { oid statusCheckRollup { state } parents(first: 1) { nodes { statusCheckRollup { state } } } }
+                  } } }
+                }"#,
+                json!({ "q": format!("is:pr is:merged author:@me merged:>={since} {qualifier} archived:false sort:updated-desc") }),
+            )
+            .await?;
+        let day_ago = (now - chrono::Duration::days(1)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        let mut out: Vec<MergedPr> = data
+            .pointer("/search/nodes")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter(|n| s(n, "/baseRefName") == s(n, "/repository/defaultBranchRef/name"))
+            .filter_map(|n| {
+                let status = merged_status(n)?;
+                let merged_at = s(n, "/mergedAt");
+                if merged_at < day_ago && !matches!(status, "red" | "pending") {
+                    return None;
+                }
+                Some(MergedPr {
+                    repo: s(n, "/repository/nameWithOwner"),
+                    number: n.get("number")?.as_i64()?,
+                    title: s(n, "/title"),
+                    url: s(n, "/url"),
+                    merged_at,
+                    status: status.into(),
+                })
+            })
+            .collect();
+        out.sort_by(|a, b| b.merged_at.cmp(&a.merged_at));
+        Ok(out)
     }
 
     /// A PR's state (`OPEN`, `MERGED` or `CLOSED`) and its head commit's
@@ -842,6 +927,7 @@ impl Gh {
             unassigned: parse_search(&data["unassigned"]),
             views: Vec::new(),
             next_release: Vec::new(),
+            merged: Vec::new(),
             errors: None,
             errors_error: None,
             fetched_at: chrono::Utc::now().to_rfc3339(),
@@ -1538,7 +1624,8 @@ mod tests {
                 .collect::<Vec<_>>()
         );
         println!(
-            "reviews={} rereviews={} mine={} assigned={} mentioned={} unassigned={}",
+            "merged={:?} reviews={} rereviews={} mine={} assigned={} mentioned={} unassigned={}",
+            o.merged.iter().map(|m| (m.number, &m.status)).collect::<Vec<_>>(),
             o.reviews.len(),
             o.rereviews.len(),
             o.my_prs.len(),
@@ -1622,5 +1709,24 @@ mod tests {
         let approved = json!([ev("2026-12-01T10:00:00Z", "mortik", "User", "APPROVED")]);
         assert!(rereview(&pr(approved, json!([]), "2026-12-02T08:00:00Z"), "mortik").is_none());
         assert!(rereview(&pr(json!([]), json!([]), "2026-12-02T08:00:00Z"), "mortik").is_none());
+    }
+
+    fn merged(merge: &str, parent: &str, head: &str) -> Value {
+        json!({
+            "mergeCommit": { "oid": "abc", "statusCheckRollup": { "state": merge },
+                "parents": { "nodes": [{ "statusCheckRollup": { "state": parent } }] } },
+            "repository": { "defaultBranchRef": { "name": "main", "target": { "statusCheckRollup": { "state": head } } } }
+        })
+    }
+
+    #[test]
+    fn merged_status_blames_only_a_merge_that_broke_main() {
+        assert_eq!(merged_status(&merged("FAILURE", "SUCCESS", "FAILURE")), Some("red"));
+        assert_eq!(merged_status(&merged("FAILURE", "SUCCESS", "PENDING")), Some("red"));
+        assert_eq!(merged_status(&merged("FAILURE", "FAILURE", "FAILURE")), Some("alreadyRed"));
+        assert_eq!(merged_status(&merged("ERROR", "SUCCESS", "SUCCESS")), Some("fixed"));
+        assert_eq!(merged_status(&merged("PENDING", "SUCCESS", "SUCCESS")), Some("pending"));
+        assert_eq!(merged_status(&merged("SUCCESS", "FAILURE", "SUCCESS")), Some("green"));
+        assert_eq!(merged_status(&json!({})), None);
     }
 }
