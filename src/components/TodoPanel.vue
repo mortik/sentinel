@@ -278,7 +278,7 @@ li:last-child {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 7px 14px;
+  padding: 9px 16px;
 }
 
 .line:hover {
@@ -293,6 +293,7 @@ li:last-child {
   gap: 8px;
   cursor: pointer;
   font-weight: 600;
+  font-size: 16px;
 }
 
 .text > span:first-child {
@@ -313,7 +314,7 @@ li.done .text > span:first-child {
 .age {
   margin-left: auto;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12.5px;
   flex: none;
 }
 
@@ -328,7 +329,7 @@ li.done .text > span:first-child {
 }
 
 .actions button {
-  font-size: 11px;
+  font-size: 12.5px;
   padding: 2px 8px;
 }
 
