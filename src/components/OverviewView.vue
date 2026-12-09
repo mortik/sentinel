@@ -367,12 +367,13 @@ const RUN_MAX = 8;
 const runStatusClass = (s: Run["status"]) =>
   ({ done: "ok", failed: "bad", running: "info", queued: "info", stopped: "warn", interrupted: "warn" })[s];
 const runBlocked = (r: Run) => r.denials.length > 0 && r.status !== "running" && r.status !== "queued";
+const finishedSince = (r: Run, ms: number) => Date.parse(r.finishedAt ?? r.createdAt) > Date.now() - ms;
 // This sector's runs: active and blocked ones first, then what finished in the last day.
 const sectorRuns = computed(() => {
-  const since = Date.now() - RUN_RECENT_HOURS * 3_600_000;
-  const rank = (r: Run) => (r.status === "running" || r.status === "queued" ? 0 : runBlocked(r) ? 1 : 2);
+  const rank = (r: Run) =>
+    r.status === "running" || r.status === "queued" ? 0 : runBlocked(r) && finishedSince(r, BLOCKED_RUN_DAYS * 86_400_000) ? 1 : 2;
   return props.runs
-    .filter((r) => r.targetId === props.target.id && (rank(r) < 2 || Date.parse(r.finishedAt ?? r.createdAt) > since))
+    .filter((r) => r.targetId === props.target.id && (rank(r) < 2 || finishedSince(r, RUN_RECENT_HOURS * 3_600_000)))
     .sort((a, b) => rank(a) - rank(b) || b.createdAt.localeCompare(a.createdAt))
     .slice(0, RUN_MAX);
 });
@@ -1379,8 +1380,9 @@ ul {
 
 .group-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px 8px;
   cursor: pointer;
 }
 
