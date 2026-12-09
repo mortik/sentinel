@@ -1027,9 +1027,19 @@ onUnmounted(() => {
   min-height: 150px;
   border: 1px solid rgb(120 200 255 / 25%);
   border-radius: var(--radius);
-  background: var(--hero-image, url("../assets/header-space.svg")) center / cover no-repeat, #050816;
+  background:
+    linear-gradient(90deg, rgb(4 8 20 / 88%) 0%, rgb(4 8 20 / 62%) 30%, rgb(4 8 20 / 0%) 55%),
+    linear-gradient(270deg, rgb(4 8 20 / 70%) 0%, rgb(4 8 20 / 0%) 25%),
+    linear-gradient(0deg, rgb(4 8 20 / 45%) 0%, rgb(4 8 20 / 0%) 60%),
+    var(--hero-image, url("../assets/header-space.svg")) center / cover no-repeat,
+    #050816;
   box-shadow: var(--panel-shadow);
   overflow: hidden;
+}
+
+.hero button {
+  background: rgb(4 8 20 / 55%);
+  backdrop-filter: blur(6px);
 }
 
 .hero h1 {
