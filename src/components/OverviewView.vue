@@ -255,11 +255,6 @@ function resetHeight(key: string) {
 // A repo sector names its only repo in the header already.
 const showRepoBadge = computed(() => !props.target.scope.includes("/"));
 const repoLabel = (repo: string) => repo.split("/")[1] ?? repo;
-function repoStyle(repo: string) {
-  let h = 0;
-  for (const c of repo.toLowerCase()) h = (h * 31 + c.charCodeAt(0)) % 360;
-  return { "--repo": `hsl(${h} 65% 55%)` };
-}
 
 const MERGED: Record<MergedPr["status"], { cls: string; text: string; title: string }> = {
   red: { cls: "bad", text: "broke main", title: "The merge commit's checks failed, the commit before passed, and the branch has not been green since" },
@@ -750,7 +745,7 @@ onUnmounted(() => {
             <ul>
               <li v-for="r in localRepos" :key="r.repo" class="group">
                 <div class="group-head static">
-                  <span class="repo-badge" :style="repoStyle(r.repo)" :title="r.path">{{ repoLabel(r.repo) }}</span>
+                  <span class="repo-badge" :title="r.path">{{ repoLabel(r.repo) }}</span>
                   <template v-if="r.error">
                     <span class="error small">{{ r.error }}</span>
                   </template>
@@ -797,7 +792,7 @@ onUnmounted(() => {
             <ul>
               <li v-for="m in overview?.milestones ?? []" :key="m.url" class="group">
                 <div class="group-head" role="link" tabindex="0" @click="openUrl(m.url)" @keydown.enter="openUrl(m.url)">
-                  <span v-if="showRepoBadge" class="repo-badge" :style="repoStyle(m.repo)" :title="m.repo">{{ repoLabel(m.repo) }}</span>
+                  <span v-if="showRepoBadge" class="repo-badge" :title="m.repo">{{ repoLabel(m.repo) }}</span>
                   <strong class="group-title">{{ m.title }}</strong>
                   <span class="spacer" />
                   <span class="mono muted small">{{ milestoneDue(m) }}</span>
@@ -854,7 +849,7 @@ onUnmounted(() => {
                   @click="openUrl(e.url)"
                   @keydown.enter="openUrl(e.url)"
                 >
-                  <span v-if="showRepoBadge" class="repo-badge" :style="repoStyle(e.repo)" :title="e.repo">{{ repoLabel(e.repo) }}</span>
+                  <span v-if="showRepoBadge" class="repo-badge" :title="e.repo">{{ repoLabel(e.repo) }}</span>
                   <span class="sub-title">{{ e.title }}</span>
                   <span class="muted small">{{ e.assignees.join(", ") || e.author }}</span>
                   <template v-if="e.subIssues?.total">
@@ -877,7 +872,7 @@ onUnmounted(() => {
             <p v-if="!sectorRuns.length" class="none hud-label">// No runs today</p>
             <ul v-else>
               <li v-for="r in sectorRuns" :key="r.id" class="item" :data-key="`run:${r.id}`">
-                <span v-if="showRepoBadge" class="repo-badge" :style="repoStyle(r.repo)" :title="r.repo">{{ repoLabel(r.repo) }}</span>
+                <span v-if="showRepoBadge" class="repo-badge" :title="r.repo">{{ repoLabel(r.repo) }}</span>
                 <div class="item-main" role="link" tabindex="0" @click="emit('open-run', r.id)" @keydown.enter="emit('open-run', r.id)">
                   <div class="title run-prompt">{{ r.prompt }}</div>
                   <div class="meta muted">
@@ -910,7 +905,7 @@ onUnmounted(() => {
             <p v-else-if="!card.s.items.length" class="none hud-label">// All clear</p>
             <ul>
               <li v-for="i in card.s.items" :key="i.url" class="item" :data-key="i.url" :class="{ ready: card.s.key === 'myPrs' && readyToMerge(i) }">
-                <span v-if="showRepoBadge" class="repo-badge" :style="repoStyle(i.repo)" :title="i.repo">{{ repoLabel(i.repo) }}</span>
+                <span v-if="showRepoBadge" class="repo-badge" :title="i.repo">{{ repoLabel(i.repo) }}</span>
                 <div class="item-main" role="link" tabindex="0" @click="openUrl(i.url)" @keydown.enter="openUrl(i.url)">
                   <div class="title">
                     <span class="kind" :class="i.kind">{{ i.kind === "pr" ? "PR" : "ISS" }}</span>
@@ -1451,9 +1446,9 @@ ul {
   font-weight: 600;
   padding: 2px 6px;
   border-radius: 4px;
-  color: color-mix(in srgb, var(--repo) 75%, var(--text));
-  background: color-mix(in srgb, var(--repo) 14%, transparent);
-  border: 1px solid color-mix(in srgb, var(--repo) 40%, transparent);
+  color: var(--text-soft);
+  background: var(--inset-bg);
+  border: 1px solid var(--border-strong);
 }
 
 .actions {
