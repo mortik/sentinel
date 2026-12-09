@@ -178,6 +178,8 @@ pub struct Item {
     pub mergeable: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty", default)]
     pub projects: Vec<ProjectStatus>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub rereview: Option<Rereview>,
     #[serde(skip_serializing_if = "Vec::is_empty", default)]
     pub comments: Vec<Comment>,
 }
@@ -188,6 +190,19 @@ pub struct QueueEntry {
     pub position: Option<i64>,
     /// AWAITING_CHECKS, QUEUED, MERGEABLE, UNMERGEABLE or LOCKED.
     pub state: String,
+}
+
+/// Someone else's PR you reviewed or commented on, with activity since.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Rereview {
+    /// Your latest review or comment.
+    pub since: String,
+    pub new_commits: bool,
+    /// Reviews, thread replies and comments by people other than you since then.
+    pub replies: i64,
+    /// Your latest verdict, when it was one.
+    pub verdict: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -227,6 +242,7 @@ pub struct OwnerMeta {
 #[serde(rename_all = "camelCase")]
 pub struct Overview {
     pub reviews: Vec<Item>,
+    pub rereviews: Vec<Item>,
     pub my_prs: Vec<Item>,
     pub assigned: Vec<Item>,
     pub mentioned: Vec<Item>,
@@ -336,6 +352,69 @@ fn mention_still_open(node: &Value, login: &str) -> bool {
 }
 
 /// Needs the `read:project` scope, so only views that filter by project ask for it.
+/// Aliased because `comments` and `commits` already appear with other arguments.
+/// A reply in a review thread is a review of its own, so `reviews` covers threads.
+const REREVIEW_FIELDS: &str = r#"
+  ... on PullRequest {
+    rrReviews: reviews(last: 30) { nodes { state submittedAt author { login __typename } } }
+    rrComments: comments(last: 30) { nodes { createdAt author { login __typename } } }
+    rrHead: commits(last: 1) { nodes { commit { committedDate } } }
+    rrPushes: timelineItems(last: 1, itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT]) { nodes { ... on HeadRefForcePushedEvent { createdAt } } }
+  }
+"#;
+
+/// Whether a PR you took part in moved on since your latest review or comment.
+/// None once you approved, or when nothing happened since.
+fn rereview(node: &Value, login: &str) -> Option<Rereview> {
+    let list = |ptr: &str| -> Vec<Value> {
+        node.pointer(ptr)
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+    };
+    // (time, author, is_bot, review state)
+    let mut events: Vec<(String, String, bool, String)> = Vec::new();
+    for r in list("/rrReviews/nodes") {
+        events.push((
+            s(&r, "/submittedAt"),
+            s(&r, "/author/login"),
+            s(&r, "/author/__typename") == "Bot",
+            s(&r, "/state"),
+        ));
+    }
+    for c in list("/rrComments/nodes") {
+        events.push((
+            s(&c, "/createdAt"),
+            s(&c, "/author/login"),
+            s(&c, "/author/__typename") == "Bot",
+            String::new(),
+        ));
+    }
+    events.retain(|(at, author, ..)| !at.is_empty() && !author.is_empty());
+    events.sort_by(|a, b| a.0.cmp(&b.0));
+    let mine = |a: &str| a.eq_ignore_ascii_case(login);
+    let since = events.iter().rfind(|e| mine(&e.1))?.0.clone();
+    let verdict = events
+        .iter()
+        .rfind(|e| mine(&e.1) && matches!(e.3.as_str(), "APPROVED" | "CHANGES_REQUESTED"))
+        .map(|e| e.3.clone());
+    if verdict.as_deref() == Some("APPROVED") {
+        return None;
+    }
+    let replies = events
+        .iter()
+        .filter(|(at, author, bot, _)| *at > since && !mine(author) && !bot)
+        .count() as i64;
+    let after = |ptr: &str| node.pointer(ptr).and_then(Value::as_str).is_some_and(|at| at > since.as_str());
+    let new_commits = after("/rrHead/nodes/0/commit/committedDate") || after("/rrPushes/nodes/0/createdAt");
+    (replies > 0 || new_commits).then_some(Rereview {
+        since,
+        new_commits,
+        replies,
+        verdict,
+    })
+}
+
 const PROJECT_FIELDS: &str = r#"
   ... on Issue {
     projectItems(first: 10) { nodes {
@@ -417,6 +496,7 @@ fn parse_item(n: &Value) -> Option<Item> {
                 position: e.get("position").and_then(Value::as_i64),
                 state: s(e, "/state"),
             }),
+        rereview: None,
         mergeable: n
             .get("mergeable")
             .and_then(Value::as_str)
@@ -627,6 +707,7 @@ impl Gh {
         o.next_release = next_release.unwrap_or_default();
         let keep = |items: &mut Vec<Item>| items.retain(|i| target.covers(&i.repo));
         keep(&mut o.reviews);
+        keep(&mut o.rereviews);
         keep(&mut o.my_prs);
         keep(&mut o.assigned);
         keep(&mut o.mentioned);
@@ -688,16 +769,19 @@ impl Gh {
 
     async fn main_sections(&self, qualifier: &str) -> Result<Overview> {
         let query = format!(
-            r#"query($reviews: String!, $mine: String!, $assigned: String!, $mentioned: String!, $unassigned: String!) {{
+            r#"query($reviews: String!, $mine: String!, $assigned: String!, $mentioned: String!, $unassigned: String!, $reviewed: String!, $commented: String!) {{
               viewer {{ login }}
               reviews: search(type: ISSUE, query: $reviews, first: 50) {{ nodes {{ {f} }} }}
+              reviewed: search(type: ISSUE, query: $reviewed, first: 30) {{ nodes {{ {f} {r} }} }}
+              commented: search(type: ISSUE, query: $commented, first: 30) {{ nodes {{ {f} {r} }} }}
               mine: search(type: ISSUE, query: $mine, first: 50) {{ nodes {{ {f} }} }}
               assigned: search(type: ISSUE, query: $assigned, first: 50) {{ nodes {{ {f} }} }}
               mentioned: search(type: ISSUE, query: $mentioned, first: 30) {{ nodes {{ {f} {m} }} }}
               unassigned: search(type: ISSUE, query: $unassigned, first: 30) {{ nodes {{ {f} }} }}
             }}"#,
             f = ITEM_FIELDS,
-            m = MENTION_FIELDS
+            m = MENTION_FIELDS,
+            r = REREVIEW_FIELDS
         );
         let q = |rest: &str| format!("{rest} {qualifier} archived:false sort:updated-desc");
         let data = self
@@ -709,6 +793,8 @@ impl Gh {
                     "assigned": q("is:open is:issue assignee:@me"),
                     "mentioned": q("is:open mentions:@me -assignee:@me -author:@me"),
                     "unassigned": q("is:open is:issue no:assignee"),
+                    "reviewed": q("is:open is:pr reviewed-by:@me -author:@me -review-requested:@me"),
+                    "commented": q("is:open is:pr commenter:@me -author:@me -review-requested:@me"),
                 }),
             )
             .await?;
@@ -719,7 +805,7 @@ impl Gh {
             .into_iter()
             .filter(not_dependabot)
             .collect();
-        let mentioned = data
+        let mentioned: Vec<Item> = data
             .pointer("/mentioned/nodes")
             .and_then(Value::as_array)
             .into_iter()
@@ -729,8 +815,27 @@ impl Gh {
             .filter(not_dependabot)
             .filter(|i| !reviews.iter().any(|r| r.url == i.url))
             .collect();
+        let mut rereviews: Vec<Item> = Vec::new();
+        for n in ["/reviewed/nodes", "/commented/nodes"]
+            .iter()
+            .filter_map(|p| data.pointer(p).and_then(Value::as_array))
+            .flatten()
+        {
+            let Some(mut item) = parse_item(n) else { continue };
+            if !not_dependabot(&item)
+                || rereviews.iter().any(|r| r.url == item.url)
+                || reviews.iter().chain(&mentioned).any(|r| r.url == item.url)
+            {
+                continue;
+            }
+            if let Some(rr) = rereview(n, &login) {
+                item.rereview = Some(rr);
+                rereviews.push(item);
+            }
+        }
         Ok(Overview {
             reviews,
+            rereviews,
             my_prs: parse_search(&data["mine"]),
             assigned: parse_search(&data["assigned"]),
             mentioned,
@@ -1433,8 +1538,9 @@ mod tests {
                 .collect::<Vec<_>>()
         );
         println!(
-            "reviews={} mine={} assigned={} mentioned={} unassigned={}",
+            "reviews={} rereviews={} mine={} assigned={} mentioned={} unassigned={}",
             o.reviews.len(),
+            o.rereviews.len(),
             o.my_prs.len(),
             o.assigned.len(),
             o.mentioned.len(),
@@ -1478,5 +1584,43 @@ mod tests {
         };
         assert!(mention_still_open(&node("2026-12-01T09:30:00Z"), "mortik"));
         assert!(!mention_still_open(&node("2026-12-01T11:00:00Z"), "mortik"));
+    }
+
+    fn pr(reviews: Value, comments: Value, head: &str) -> Value {
+        json!({
+            "rrReviews": { "nodes": reviews },
+            "rrComments": { "nodes": comments },
+            "rrHead": { "nodes": [{ "commit": { "committedDate": head } }] },
+            "rrPushes": { "nodes": [] }
+        })
+    }
+
+    fn ev(at: &str, login: &str, kind: &str, state: &str) -> Value {
+        json!({ "submittedAt": at, "createdAt": at, "state": state, "author": { "login": login, "__typename": kind } })
+    }
+
+    #[test]
+    fn rereview_counts_human_activity_after_yours() {
+        let n = pr(
+            json!([ev("2026-12-01T10:00:00Z", "mortik", "User", "CHANGES_REQUESTED"), ev("2026-12-02T10:00:00Z", "alice", "User", "COMMENTED")]),
+            json!([ev("2026-12-02T11:00:00Z", "ci-bot", "Bot", ""), ev("2026-11-30T10:00:00Z", "alice", "User", "")]),
+            "2026-12-01T09:00:00Z",
+        );
+        let rr = rereview(&n, "Mortik").unwrap();
+        assert_eq!(rr.since, "2026-12-01T10:00:00Z");
+        assert_eq!(rr.replies, 1);
+        assert!(!rr.new_commits);
+        assert_eq!(rr.verdict.as_deref(), Some("CHANGES_REQUESTED"));
+    }
+
+    #[test]
+    fn rereview_sees_new_commits_and_skips_approved_or_quiet() {
+        let commented = json!([ev("2026-12-01T10:00:00Z", "mortik", "User", "")]);
+        let rr = rereview(&pr(json!([]), commented.clone(), "2026-12-02T08:00:00Z"), "mortik").unwrap();
+        assert!(rr.new_commits && rr.replies == 0);
+        assert!(rereview(&pr(json!([]), commented, "2026-12-01T09:00:00Z"), "mortik").is_none());
+        let approved = json!([ev("2026-12-01T10:00:00Z", "mortik", "User", "APPROVED")]);
+        assert!(rereview(&pr(approved, json!([]), "2026-12-02T08:00:00Z"), "mortik").is_none());
+        assert!(rereview(&pr(json!([]), json!([]), "2026-12-02T08:00:00Z"), "mortik").is_none());
     }
 }

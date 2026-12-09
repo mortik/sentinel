@@ -82,7 +82,12 @@ const columns = computed<Card[][]>(() => {
   if (o?.errors || o?.errorsError || appsignalUnlinked.value) left.push({ key: "errors", type: "errors" });
   if (!o) return [left, right];
   left.push(
-    section({ key: "reviews", title: "Review requested", hint: "PRs waiting on your review", items: o.reviews }),
+    section({
+      key: "reviews",
+      title: "Reviews",
+      hint: "PRs waiting on your review, then ones you reviewed or commented on that moved on since",
+      items: [...o.reviews, ...(o.rereviews ?? [])],
+    }),
     section({
       key: "myPrs",
       title: "Your pull requests",
@@ -152,6 +157,7 @@ const nowGroups = computed<NowGroup[]>(() => {
     },
     { label: "Ready to merge", cls: "ok", card: "myPrs", entries: mine.filter(readyToMerge).map(prEntry) },
     { label: "Review", cls: "info", card: "reviews", entries: (o?.reviews ?? []).map(prEntry) },
+    { label: "Re-review", cls: "info", card: "reviews", entries: (o?.rereviews ?? []).map(prEntry) },
     { label: "Mentions", cls: "info", card: "mentioned", entries: (o?.mentioned ?? []).map(prEntry) },
     ...inboxCards.value.map(
       (input): NowGroup => ({
@@ -520,6 +526,16 @@ onUnmounted(() => unlisten?.());
                       <span v-else class="badge info">PR open</span>
                     </template>
                     <span v-if="card.s.key === 'myPrs' && readyToMerge(i)" class="badge ok" title="Checks green, approved, no conflict">ready to merge</span>
+                    <template v-if="i.rereview">
+                      <span
+                        class="badge warn"
+                        :title="`You reviewed or commented ${timeAgo(i.rereview.since)} ago and no new review is requested${i.rereview.verdict === 'CHANGES_REQUESTED' ? '; your last verdict: changes requested' : ''}`"
+                      >re-review</span>
+                      <span v-if="i.rereview.newCommits" class="badge info" title="New or rewritten commits since your last review or comment">new commits</span>
+                      <span v-if="i.rereview.replies" class="badge info" title="Reviews, thread replies and comments by others since your last review or comment">
+                        ↩ {{ i.rereview.replies }} repl{{ i.rereview.replies === 1 ? "y" : "ies" }}
+                      </span>
+                    </template>
                     <span v-if="i.isDraft" class="badge">draft</span>
                     <span v-if="i.issueType" class="badge info">{{ i.issueType }}</span>
                     <span v-for="p in i.projects ?? []" :key="p.number" class="badge">{{ p.status ?? "no status" }}</span>

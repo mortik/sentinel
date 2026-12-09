@@ -222,6 +222,15 @@ export interface Item {
   commentCount: number;
   issueType: string | null;
   projects?: { number: number; status: string | null }[];
+  rereview?: Rereview;
+}
+
+/** Someone else's PR you reviewed or commented on, with activity since. */
+export interface Rereview {
+  since: string;
+  newCommits: boolean;
+  replies: number;
+  verdict: string | null;
 }
 
 export interface ViewResult {
@@ -234,6 +243,7 @@ export interface ViewResult {
 
 export interface Overview {
   reviews: Item[];
+  rereviews?: Item[];
   myPrs: Item[];
   assigned: Item[];
   mentioned: Item[];
