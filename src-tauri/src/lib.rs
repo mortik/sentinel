@@ -4,6 +4,7 @@ mod config;
 mod db;
 mod github;
 mod inputs;
+mod local;
 mod poller;
 mod runner;
 mod scheduler;
@@ -60,6 +61,28 @@ async fn github_status(state: State<'_, Shared>) -> CmdResult<github::Status> {
 async fn get_overview(state: State<'_, Shared>, target_id: String) -> CmdResult<Overview> {
     let target = state.require_target(&target_id).map_err(err)?;
     state::sector_overview(state.inner(), &target)
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
+async fn local_repos(
+    state: State<'_, Shared>,
+    target_id: String,
+) -> CmdResult<Vec<local::LocalRepo>> {
+    let target = state.require_target(&target_id).map_err(err)?;
+    Ok(local::scan(&target).await)
+}
+
+#[tauri::command]
+async fn delete_gone_branches(
+    state: State<'_, Shared>,
+    target_id: String,
+    repo: String,
+    branches: Vec<String>,
+) -> CmdResult<Vec<String>> {
+    let target = state.require_target(&target_id).map_err(err)?;
+    local::delete_gone(&target, &repo, &branches)
         .await
         .map_err(err)
 }
@@ -460,6 +483,8 @@ pub fn run() {
             save_config,
             set_theme,
             get_viewer,
+            local_repos,
+            delete_gone_branches,
             github_status,
             get_overview,
             owner_meta,

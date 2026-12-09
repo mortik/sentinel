@@ -226,6 +226,25 @@ export interface Item {
   subIssues?: { total: number; completed: number };
 }
 
+export interface LocalBranch {
+  name: string;
+  committedAt: string;
+  unpushed: number;
+}
+
+/** A configured checkout: uncommitted work, unpushed branches and branches whose remote is gone. */
+export interface LocalRepo {
+  repo: string;
+  path: string;
+  branch: string;
+  dirty: number;
+  ahead: number;
+  behind: number;
+  unpushed: LocalBranch[];
+  gone: LocalBranch[];
+  error: string | null;
+}
+
 /** An open milestone with its open issues: yours first, then unassigned ones. */
 export interface Milestone {
   repo: string;
@@ -389,6 +408,9 @@ export const api = {
   getViewer: () => invoke<string>("get_viewer"),
   githubStatus: () => invoke<GithubStatus>("github_status"),
   getOverview: (targetId: string) => invoke<Overview>("get_overview", { targetId }),
+  localRepos: (targetId: string) => invoke<LocalRepo[]>("local_repos", { targetId }),
+  deleteGoneBranches: (targetId: string, repo: string, branches: string[]) =>
+    invoke<string[]>("delete_gone_branches", { targetId, repo, branches }),
   getDependabot: (targetId: string) => invoke<Item[]>("get_dependabot", { targetId }),
   getReleases: (targetId: string) => invoke<RepoReleases[]>("get_releases", { targetId }),
   ownerMeta: (owner: string) => invoke<OwnerMeta>("owner_meta", { owner }),

@@ -16,6 +16,7 @@ import {
   type ErrorIncident,
   type InboxItem,
   type Item,
+  type LocalRepo,
   type MergedPr,
   type Overview,
   type Run,
@@ -38,6 +39,7 @@ const appsignalUnlinked = computed(
 
 const overview = cached<Overview | null>(() => `overview:${props.target.id}`, null);
 const bumps = cached<Item[] | null>(() => `bumps:${props.target.id}`, null);
+const localRepos = cached<LocalRepo[]>(() => `local:${props.target.id}`, []);
 const loading = ref(false);
 const error = ref<string | null>(null);
 const asking = ref<{ item: Item | null; inbox?: InboxItem; repo: string; prompt: string } | null>(null);
@@ -75,6 +77,7 @@ type Card =
   | { key: string; type: "runs" }
   | { key: string; type: "epics" }
   | { key: string; type: "milestones" }
+  | { key: string; type: "local" }
   | { key: string; type: "section"; s: Section };
 
 // Cards keep their place on every poll so you can find them without looking:
@@ -115,6 +118,7 @@ const columns = computed<Card[][]>(() => {
       ? o.views.map((v) => section({ key: v.id, title: v.title, hint: v.query, items: v.items, error: v.error }))
       : [section({ key: "unassigned", title: "Unassigned issues", hint: "Open issues nobody has picked up", items: o.unassigned })]),
   );
+  if (localRepos.value.length) right.push({ key: "local", type: "local" });
   return [left, right];
 });
 
@@ -215,6 +219,7 @@ const LOOK: Record<string, { tone: string; icon: string }> = {
   runs: { tone: "var(--tone-1)", icon: "🤖" },
   milestones: { tone: "var(--tone-2)", icon: "🏁" },
   epics: { tone: "var(--tone-4)", icon: "🪐" },
+  local: { tone: "var(--tone-1)", icon: "🧹" },
   bumps: { tone: "var(--tone-3)", icon: "🧩" },
   mentioned: { tone: "var(--tone-4)", icon: "💬" },
   assigned: { tone: "var(--tone-3)", icon: "📌" },
@@ -276,6 +281,29 @@ const MERGED: Record<MergedPr["status"], { cls: string; text: string; title: str
   pending: { cls: "warn", text: "CI running", title: "Checks on the merge commit are still running" },
   green: { cls: "ok", text: "green", title: "Checks on the merge commit passed" },
 };
+
+// Deleting asks twice: the first click arms the button for a few seconds.
+const armedDelete = ref<string | null>(null);
+const deleting = ref<string | null>(null);
+const localNote = ref<string | null>(null);
+async function deleteGone(r: LocalRepo) {
+  if (armedDelete.value !== r.repo) {
+    armedDelete.value = r.repo;
+    setTimeout(() => armedDelete.value === r.repo && (armedDelete.value = null), 4000);
+    return;
+  }
+  armedDelete.value = null;
+  deleting.value = r.repo;
+  try {
+    const gone = await api.deleteGoneBranches(props.target.id, r.repo, r.gone.map((b) => b.name));
+    localNote.value = `${repoLabel(r.repo)}: deleted ${gone.length} branch${gone.length === 1 ? "" : "es"}`;
+    localRepos.value = await api.localRepos(props.target.id);
+  } catch (e) {
+    localNote.value = String(e);
+  } finally {
+    deleting.value = null;
+  }
+}
 
 const MILESTONE_ISSUES = 5;
 const expandedMilestones = reactive(new Set<string>());
@@ -374,9 +402,14 @@ const presets = computed(() => {
 async function load() {
   loading.value = true;
   try {
-    const [o, b] = await Promise.all([api.getOverview(props.target.id), api.getDependabot(props.target.id).catch(() => null)]);
+    const [o, b, l] = await Promise.all([
+      api.getOverview(props.target.id),
+      api.getDependabot(props.target.id).catch(() => null),
+      api.localRepos(props.target.id).catch(() => []),
+    ]);
     overview.value = o;
     bumps.value = b;
+    localRepos.value = l;
     error.value = null;
   } catch (e) {
     error.value = String(e);
@@ -643,6 +676,53 @@ onUnmounted(() => {
             @count="(c) => (inboxCounts[card.input.id] = c)"
             @ask="askInbox"
           />
+          <section v-else-if="card.type === 'local'" id="card-local" class="card panel">
+            <header class="row card-head">
+              <h2><span class="ico" aria-hidden="true">{{ look(card).icon }}</span>Local repos</h2>
+              <span class="spacer" />
+              <span class="muted small hint">Your checkouts: uncommitted work, unpushed branches, branches whose remote is gone</span>
+            </header>
+            <p v-if="localNote" class="none muted small">{{ localNote }}</p>
+            <ul>
+              <li v-for="r in localRepos" :key="r.repo" class="group">
+                <div class="group-head static">
+                  <span class="repo-badge" :style="repoStyle(r.repo)" :title="r.path">{{ repoLabel(r.repo) }}</span>
+                  <template v-if="r.error">
+                    <span class="error small">{{ r.error }}</span>
+                  </template>
+                  <template v-else>
+                    <span class="mono small">{{ r.branch }}</span>
+                    <span v-if="r.dirty" class="badge warn" title="Uncommitted changes in the main checkout">{{ r.dirty }} changed</span>
+                    <span v-if="r.behind" class="badge info" :title="`${r.behind} commits behind its upstream`">↓{{ r.behind }}</span>
+                    <span v-if="r.ahead" class="badge warn" :title="`${r.ahead} commits not pushed`">↑{{ r.ahead }}</span>
+                    <span v-if="!r.dirty && !r.ahead && !r.behind" class="badge ok">clean</span>
+                    <span class="spacer" />
+                    <button
+                      v-if="r.gone.length"
+                      class="more nowrap"
+                      :class="{ danger: armedDelete === r.repo }"
+                      :disabled="deleting === r.repo"
+                      :title="r.gone.map((b) => b.name).join('\n')"
+                      @click="deleteGone(r)"
+                    >
+                      {{
+                        deleting === r.repo
+                          ? "Deleting…"
+                          : armedDelete === r.repo
+                            ? `Really delete ${r.gone.length}?`
+                            : `Delete ${r.gone.length} gone branch${r.gone.length === 1 ? "" : "es"}`
+                      }}
+                    </button>
+                  </template>
+                </div>
+                <div v-for="b in r.unpushed" :key="b.name" class="sub-row static" :title="`${b.unpushed} commit(s) on no remote`">
+                  <span class="mono sub-title">{{ b.name }}</span>
+                  <span class="badge warn">{{ b.unpushed }} unpushed</span>
+                  <span class="mono muted small">T-{{ timeAgo(b.committedAt) }}</span>
+                </div>
+              </li>
+            </ul>
+          </section>
           <section v-else-if="card.type === 'milestones'" id="card-milestones" class="card panel">
             <header class="row card-head">
               <h2><span class="ico" aria-hidden="true">{{ look(card).icon }}</span>Milestones</h2>
@@ -1192,6 +1272,15 @@ ul {
   font-size: 13px;
   cursor: pointer;
   border-radius: 4px;
+}
+
+.sub-row.static {
+  cursor: default;
+}
+
+.more.danger {
+  color: var(--bad);
+  border-color: var(--bad);
 }
 
 .sub-row:hover {

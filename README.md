@@ -15,6 +15,7 @@ For each target (an org such as `fleetyards`, or a repo such as `fleetyards/flee
 - **Claude runs** — this sector's running and blocked runs, then the ones from the last day; a click opens the run
 - **Milestones** — the next ten open milestones with open issues across the sector's repos, by due date, with their progress; your issues first, then unassigned ones
 - **Epics** — open issues of type `Epic`, grouped by their project Status, with sub-issue progress (the card stays hidden when there are none)
+- **Local repos** — for each configured checkout: its branch, uncommitted changes and commits ahead of or behind its upstream, local branches with commits on no remote, and branches whose remote branch is gone (usually merged). *Delete N gone branches* asks for a second click and deletes only branches that are still gone and not checked out
 - **Dependency bumps** — open Dependabot PRs, each with *Check bump* to have Claude read the changelog and say whether it is safe to merge
 
 A **Now** strip above the cards lists what needs you, most urgent first: runs of this sector blocked on a tool call in the last two days, new errors from this deploy, a merge of yours that broke the default branch, your PRs with failing checks, a conflict, changes requested or ready to merge, review requests, PRs to re-review, mentions and inbox cards with open items. Each entry jumps to its row (or opens the run); a group of more than three becomes one jump to its card.
