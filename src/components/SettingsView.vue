@@ -405,6 +405,19 @@ async function save() {
         What <em>Run /deps</em> on the Dependabot page sends Claude for a repo's update queue, e.g. a skill such as
         <code>/deps</code>.
       </p>
+      <label>
+        Calendar (iCal address)
+        <input v-model="draft.calendarUrl" type="password" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics" autocomplete="off" />
+      </label>
+      <label>
+        Workday ends at
+        <input v-model="draft.workdayEnd" type="time" />
+      </label>
+      <p class="muted small">
+        The sector dashboard's <em>Today</em> card shows today's events from this feed, the next one, and your free time until the
+        workday ends. Use the calendar's secret iCal address (Google: Settings → your calendar → <em>Secret address in iCal
+        format</em>; Outlook: <em>Publish a calendar</em> → ICS). It is fetched at most every five minutes.
+      </p>
     </section>
 
     <section class="card panel">

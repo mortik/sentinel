@@ -16,6 +16,10 @@ pub struct Config {
     /// What the Dependabot page asks Claude to run on a repo's update queue.
     pub dependabot_command: String,
     pub telegram: TelegramConfig,
+    /// A calendar's secret iCal address for the dashboard's Today card.
+    pub calendar_url: String,
+    /// Local time, `HH:MM`, until which the Today card counts free time.
+    pub workday_end: String,
     pub targets: Vec<Target>,
     pub inputs: Vec<Input>,
     pub schedules: Vec<Schedule>,
@@ -86,6 +90,8 @@ impl Default for Config {
             terminal: String::new(),
             dependabot_command: "/deps".into(),
             telegram: TelegramConfig::default(),
+            calendar_url: String::new(),
+            workday_end: "18:00".into(),
             targets: Vec::new(),
             inputs: Vec::new(),
             schedules: Vec::new(),

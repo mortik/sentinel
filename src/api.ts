@@ -65,6 +65,8 @@ export interface Config {
   terminal: string;
   dependabotCommand: string;
   telegram: TelegramConfig;
+  calendarUrl: string;
+  workdayEnd: string;
   targets: Target[];
   inputs: Input[];
   schedules: Schedule[];
@@ -224,6 +226,15 @@ export interface Item {
   projects?: { number: number; status: string | null }[];
   rereview?: Rereview;
   subIssues?: { total: number; completed: number };
+}
+
+export interface CalendarEvent {
+  title: string;
+  start: string;
+  end: string;
+  allDay: boolean;
+  location: string | null;
+  link: string | null;
 }
 
 export interface LocalBranch {
@@ -408,6 +419,7 @@ export const api = {
   getViewer: () => invoke<string>("get_viewer"),
   githubStatus: () => invoke<GithubStatus>("github_status"),
   getOverview: (targetId: string) => invoke<Overview>("get_overview", { targetId }),
+  calendarToday: () => invoke<CalendarEvent[]>("calendar_today"),
   localRepos: (targetId: string) => invoke<LocalRepo[]>("local_repos", { targetId }),
   deleteGoneBranches: (targetId: string, repo: string, branches: string[]) =>
     invoke<string[]>("delete_gone_branches", { targetId, repo, branches }),

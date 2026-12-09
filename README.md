@@ -15,6 +15,7 @@ For each target (an org such as `fleetyards`, or a repo such as `fleetyards/flee
 - **Claude runs** — this sector's running and blocked runs, then the ones from the last day; a click opens the run
 - **Milestones** — the next ten open milestones with open issues across the sector's repos, by due date, with their progress; your issues first, then unassigned ones
 - **Epics** — open issues of type `Epic`, grouped by their project Status, with sub-issue progress (the card stays hidden when there are none)
+- **Today** — with a calendar's secret iCal address in Settings → General: today's events (recurring ones included), the meeting you're in or the next one, a *Join* button for Meet/Zoom/Teams links, and your free time in blocks of 30 minutes or more until the workday ends. The feed is fetched at most every five minutes
 - **Local repos** — for each configured checkout: its branch, uncommitted changes and commits ahead of or behind its upstream, local branches with commits on no remote, and branches whose remote branch is gone (usually merged). *Delete N gone branches* asks for a second click and deletes only branches that are still gone and not checked out
 - **Dependency bumps** — open Dependabot PRs, each with *Check bump* to have Claude read the changelog and say whether it is safe to merge
 

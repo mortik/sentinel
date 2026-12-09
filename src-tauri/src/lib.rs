@@ -1,4 +1,5 @@
 mod appsignal;
+mod calendar;
 mod claude;
 mod config;
 mod db;
@@ -61,6 +62,17 @@ async fn github_status(state: State<'_, Shared>) -> CmdResult<github::Status> {
 async fn get_overview(state: State<'_, Shared>, target_id: String) -> CmdResult<Overview> {
     let target = state.require_target(&target_id).map_err(err)?;
     state::sector_overview(state.inner(), &target)
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
+async fn calendar_today(state: State<'_, Shared>) -> CmdResult<Vec<calendar::Event>> {
+    let url = state.config().calendar_url;
+    if url.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    calendar::today(&reqwest::Client::new(), &url)
         .await
         .map_err(err)
 }
@@ -484,6 +496,7 @@ pub fn run() {
             set_theme,
             get_viewer,
             local_repos,
+            calendar_today,
             delete_gone_branches,
             github_status,
             get_overview,

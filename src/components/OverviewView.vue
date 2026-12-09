@@ -15,6 +15,7 @@ import {
   type Config,
   type ErrorIncident,
   type InboxItem,
+  type CalendarEvent,
   type Item,
   type LocalRepo,
   type MergedPr,
@@ -40,6 +41,7 @@ const appsignalUnlinked = computed(
 const overview = cached<Overview | null>(() => `overview:${props.target.id}`, null);
 const bumps = cached<Item[] | null>(() => `bumps:${props.target.id}`, null);
 const localRepos = cached<LocalRepo[]>(() => `local:${props.target.id}`, []);
+const calendar = cached<{ events: CalendarEvent[]; error: string | null }>(() => "calendar", { events: [], error: null });
 const loading = ref(false);
 const error = ref<string | null>(null);
 const asking = ref<{ item: Item | null; inbox?: InboxItem; repo: string; prompt: string } | null>(null);
@@ -78,6 +80,7 @@ type Card =
   | { key: string; type: "epics" }
   | { key: string; type: "milestones" }
   | { key: string; type: "local" }
+  | { key: string; type: "today" }
   | { key: string; type: "section"; s: Section };
 
 // Cards keep their place on every poll so you can find them without looking:
@@ -86,7 +89,10 @@ const columns = computed<Card[][]>(() => {
   const o = overview.value;
   const section = (s: Section): Card => ({ key: s.key, type: "section", s });
   const left: Card[] = [];
-  const right: Card[] = [{ key: "todos", type: "todos" }];
+  const right: Card[] = [
+    ...(props.config.calendarUrl?.trim() ? [{ key: "today", type: "today" } as Card] : []),
+    { key: "todos", type: "todos" },
+  ];
   if (o?.errors || o?.errorsError || appsignalUnlinked.value) left.push({ key: "errors", type: "errors" });
   if (!o) return [left, right];
   left.push(
@@ -220,6 +226,7 @@ const LOOK: Record<string, { tone: string; icon: string }> = {
   milestones: { tone: "var(--tone-2)", icon: "🏁" },
   epics: { tone: "var(--tone-4)", icon: "🪐" },
   local: { tone: "var(--tone-1)", icon: "🧹" },
+  today: { tone: "var(--tone-3)", icon: "🗓️" },
   bumps: { tone: "var(--tone-3)", icon: "🧩" },
   mentioned: { tone: "var(--tone-4)", icon: "💬" },
   assigned: { tone: "var(--tone-3)", icon: "📌" },
@@ -281,6 +288,37 @@ const MERGED: Record<MergedPr["status"], { cls: string; text: string; title: str
   pending: { cls: "warn", text: "CI running", title: "Checks on the merge commit are still running" },
   green: { cls: "ok", text: "green", title: "Checks on the merge commit passed" },
 };
+
+const now = ref(Date.now());
+const clock = setInterval(() => (now.value = Date.now()), 30_000);
+const MIN_FREE_MINUTES = 30;
+const hhmm = (iso: string | number) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const minutesUntil = (t: number) => Math.round((t - now.value) / 60_000);
+const span = (m: number) => (m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}` : `${m} min`);
+
+// What the day still holds: the meeting you're in, the next one, and the
+// free blocks between now and the end of the workday.
+const today = computed(() => {
+  const timed = calendar.value.events.filter((e) => !e.allDay);
+  const current = timed.find((e) => Date.parse(e.start) <= now.value && Date.parse(e.end) > now.value) ?? null;
+  const next = timed.find((e) => Date.parse(e.start) > now.value) ?? null;
+  const [h, m] = (props.config.workdayEnd || "18:00").split(":").map(Number);
+  const end = new Date(now.value);
+  end.setHours(h, m || 0, 0, 0);
+  const free: { from: number; to: number }[] = [];
+  let cursor = now.value;
+  for (const e of timed) {
+    const s = Date.parse(e.start);
+    const f = Date.parse(e.end);
+    if (f <= cursor) continue;
+    if (s > cursor) free.push({ from: cursor, to: Math.min(s, end.getTime()) });
+    cursor = Math.max(cursor, f);
+  }
+  if (cursor < end.getTime()) free.push({ from: cursor, to: end.getTime() });
+  const blocks = free.filter((b) => b.to - b.from >= MIN_FREE_MINUTES * 60_000);
+  const freeMinutes = Math.round(blocks.reduce((sum, b) => sum + (b.to - b.from), 0) / 60_000);
+  return { current, next, blocks, freeMinutes };
+});
 
 // Deleting asks twice: the first click arms the button for a few seconds.
 const armedDelete = ref<string | null>(null);
@@ -406,6 +444,12 @@ async function load() {
       api.getOverview(props.target.id),
       api.getDependabot(props.target.id).catch(() => null),
       api.localRepos(props.target.id).catch(() => []),
+      props.config.calendarUrl?.trim()
+        ? api
+            .calendarToday()
+            .then((events) => (calendar.value = { events, error: null }))
+            .catch((e) => (calendar.value = { events: calendar.value.events, error: String(e) }))
+        : null,
     ]);
     overview.value = o;
     bumps.value = b;
@@ -531,6 +575,7 @@ onMounted(async () => {
   unlisten = await on("poll-done", load);
 });
 onUnmounted(() => {
+  clearInterval(clock);
   window.removeEventListener("keydown", onKey);
   unlisten?.();
 });
@@ -676,6 +721,46 @@ onUnmounted(() => {
             @count="(c) => (inboxCounts[card.input.id] = c)"
             @ask="askInbox"
           />
+          <section v-else-if="card.type === 'today'" id="card-today" class="card panel">
+            <header class="row card-head">
+              <h2><span class="ico" aria-hidden="true">{{ look(card).icon }}</span>Today</h2>
+              <span class="count" :class="{ zero: !calendar.events.length }">[{{ String(calendar.events.length).padStart(2, "0") }}]</span>
+              <span class="spacer" />
+              <span class="muted small hint">{{ new Date(now).toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" }) }}</span>
+            </header>
+            <p v-if="calendar.error" class="error view-error">{{ calendar.error }}</p>
+            <div class="today-banner">
+              <span v-if="today.current">
+                <strong>Now:</strong> {{ today.current.title }} · until {{ hhmm(today.current.end) }}
+              </span>
+              <span v-else-if="today.next">
+                <strong>Next:</strong> {{ today.next.title }} · in {{ span(minutesUntil(Date.parse(today.next.start))) }}
+              </span>
+              <span v-else>Nothing else today</span>
+              <span class="spacer" />
+              <span
+                v-if="today.freeMinutes"
+                class="badge ok"
+                :title="today.blocks.map((b) => `${hhmm(b.from)}–${hhmm(b.to)}`).join('\n')"
+              >{{ span(today.freeMinutes) }} free until {{ config.workdayEnd || "18:00" }}</span>
+            </div>
+            <ul v-if="calendar.events.length">
+              <li
+                v-for="e in calendar.events"
+                :key="e.start + e.title"
+                class="event"
+                :class="{ past: !e.allDay && Date.parse(e.end) <= now, live: today.current === e }"
+              >
+                <span class="mono event-time">{{ e.allDay ? "all day" : `${hhmm(e.start)}–${hhmm(e.end)}` }}</span>
+                <span class="event-title">
+                  {{ e.title }}
+                  <span v-if="e.location && !e.location.startsWith('http')" class="muted small"> · {{ e.location }}</span>
+                </span>
+                <button v-if="e.link && !(Date.parse(e.end) <= now)" class="more nowrap" @click="openUrl(e.link)">Join</button>
+              </li>
+            </ul>
+            <p v-else-if="!calendar.error" class="none hud-label">// No events today</p>
+          </section>
           <section v-else-if="card.type === 'local'" id="card-local" class="card panel">
             <header class="row card-head">
               <h2><span class="ico" aria-hidden="true">{{ look(card).icon }}</span>Local repos</h2>
@@ -1238,6 +1323,49 @@ ul {
 .item.ready {
   box-shadow: inset 3px 0 0 var(--ok);
   background: color-mix(in srgb, var(--ok) 6%, transparent);
+}
+
+.today-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  font-size: 13px;
+  border-bottom: 1px solid rgb(var(--accent-rgb) / 7%);
+  background: color-mix(in srgb, var(--tone, var(--accent)) 6%, transparent);
+}
+
+.event {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 14px;
+  font-size: 13px;
+  border-bottom: 1px solid rgb(var(--accent-rgb) / 7%);
+}
+
+.event:last-child {
+  border-bottom: none;
+}
+
+.event.past {
+  opacity: 0.5;
+}
+
+.event.live {
+  box-shadow: inset 3px 0 0 var(--tone, var(--accent));
+  background: color-mix(in srgb, var(--tone, var(--accent)) 8%, transparent);
+}
+
+.event-time {
+  flex: none;
+  width: 92px;
+  font-size: 11.5px;
+}
+
+.event-title {
+  flex: 1;
+  min-width: 0;
 }
 
 .group {
