@@ -199,6 +199,15 @@ function jump(entry: NowEntry) {
   setTimeout(() => node.classList.remove("flash"), 1800);
 }
 
+// A repo sector names its only repo in the header already.
+const showRepoBadge = computed(() => !props.target.scope.includes("/"));
+const repoLabel = (repo: string) => repo.split("/")[1] ?? repo;
+function repoStyle(repo: string) {
+  let h = 0;
+  for (const c of repo.toLowerCase()) h = (h * 31 + c.charCodeAt(0)) % 360;
+  return { "--repo": `hsl(${h} 65% 55%)` };
+}
+
 const MERGED: Record<MergedPr["status"], { cls: string; text: string; title: string }> = {
   red: { cls: "bad", text: "broke main", title: "The merge commit's checks failed, the commit before passed, and the branch has not been green since" },
   alreadyRed: { cls: "warn", text: "was red", title: "The merge commit's checks failed, but so did the commit before" },
@@ -531,13 +540,14 @@ onUnmounted(() => unlisten?.());
             <p v-else-if="!card.s.items.length" class="none hud-label">// All clear</p>
             <ul>
               <li v-for="i in card.s.items" :key="i.url" class="item" :data-key="i.url" :class="{ ready: card.s.key === 'myPrs' && readyToMerge(i) }">
+                <span v-if="showRepoBadge" class="repo-badge" :style="repoStyle(i.repo)" :title="i.repo">{{ repoLabel(i.repo) }}</span>
                 <div class="item-main" role="link" tabindex="0" @click="openUrl(i.url)" @keydown.enter="openUrl(i.url)">
                   <div class="title">
                     <span class="kind" :class="i.kind">{{ i.kind === "pr" ? "PR" : "ISS" }}</span>
                     {{ i.title }}
                   </div>
                   <div class="meta muted">
-                    <span class="mono">{{ i.repo }}#{{ i.number }}</span> · {{ i.author }} · <span class="mono">T-{{ timeAgo(i.updatedAt) }}</span>
+                    <span class="mono" :title="`${i.repo}#${i.number}`">#{{ i.number }}</span> · {{ i.author }} · <span class="mono">T-{{ timeAgo(i.updatedAt) }}</span>
                     <template v-if="card.s.key === 'nextRelease'">
                       <span v-if="nextRelease.shipped.has(i.url)" class="badge ok">shipped</span>
                       <span v-else class="badge info">PR open</span>
@@ -565,25 +575,27 @@ onUnmounted(() => unlisten?.());
                     <span v-for="l in i.labels" :key="l.name" class="label" :style="{ '--c': '#' + l.color }">{{ l.name }}</span>
                   </div>
                 </div>
-                <button
-                  v-if="canWatchGreen(i)"
-                  class="watch-btn"
-                  :class="{ on: watchedGreen.has(i.url) }"
-                  :title="watchedGreen.has(i.url) ? 'Stop waiting for green checks' : 'Notify me once its checks are green'"
-                  @click="toggleWatchGreen(i)"
-                >
-                  🔔
-                </button>
-                <button
-                  v-if="quickAction(i, card.s.key)"
-                  class="quick-btn nowrap"
-                  :title="quickAction(i, card.s.key)!.title"
-                  :disabled="!!quickStarting"
-                  @click="startQuick(i, quickAction(i, card.s.key)!.prompt)"
-                >
-                  {{ quickStarting === i.url ? "Starting…" : quickAction(i, card.s.key)!.label }}
-                </button>
-                <button class="ask-btn" title="Start a Claude run on this item" @click="ask(i)">Claude</button>
+                <div class="actions">
+                  <button
+                    v-if="canWatchGreen(i)"
+                    class="watch-btn"
+                    :class="{ on: watchedGreen.has(i.url) }"
+                    :title="watchedGreen.has(i.url) ? 'Stop waiting for green checks' : 'Notify me once its checks are green'"
+                    @click="toggleWatchGreen(i)"
+                  >
+                    🔔
+                  </button>
+                  <button
+                    v-if="quickAction(i, card.s.key)"
+                    class="quick-btn nowrap"
+                    :title="quickAction(i, card.s.key)!.title"
+                    :disabled="!!quickStarting"
+                    @click="startQuick(i, quickAction(i, card.s.key)!.prompt)"
+                  >
+                    {{ quickStarting === i.url ? "Starting…" : quickAction(i, card.s.key)!.label }}
+                  </button>
+                  <button class="ask-btn" title="Start a Claude run on this item" @click="ask(i)">Claude</button>
+                </div>
               </li>
             </ul>
             <div v-if="card.s.key === 'myPrs' && overview?.merged?.length" class="merged">
@@ -796,14 +808,14 @@ ul {
   list-style: none;
   margin: 0;
   padding: 0;
-  max-height: 440px;
+  max-height: 400px;
   overflow-y: auto;
 }
 
 .item {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 8px 12px;
   padding: 9px 14px;
   border-bottom: 1px solid rgb(var(--accent-rgb) / 7%);
   transition: background 0.12s;
@@ -828,9 +840,36 @@ ul {
   cursor: pointer;
 }
 
+.repo-badge {
+  flex: none;
+  align-self: flex-start;
+  margin-top: 2px;
+  width: 92px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 4px;
+  color: color-mix(in srgb, var(--repo) 75%, var(--text));
+  background: color-mix(in srgb, var(--repo) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--repo) 40%, transparent);
+}
+
+.actions {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+}
+
 .title {
   font-weight: 600;
-  font-size: 15px;
+  font-size: 14px;
   line-height: 1.3;
   overflow-wrap: anywhere;
 }
@@ -899,7 +938,7 @@ ul {
 .ask-btn {
   font-size: 11px;
   padding: 3px 10px;
-  opacity: 0;
+  opacity: 0.45;
 }
 
 .merged {
@@ -937,7 +976,7 @@ ul {
 .watch-btn {
   font-size: 11px;
   padding: 3px 8px;
-  opacity: 0;
+  opacity: 0.45;
 }
 
 .watch-btn.on {
