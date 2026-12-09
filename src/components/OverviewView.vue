@@ -395,7 +395,7 @@ onUnmounted(() => unlisten?.());
 
 <template>
   <div class="page">
-    <header class="row head">
+    <header class="row head hero">
       <div>
         <div class="hud-label">Sector // {{ target.scope.includes("/") ? "repository" : "organization" }}</div>
         <h1><span class="glyph">◈</span>{{ target.label || target.scope }}</h1>
@@ -635,6 +635,31 @@ onUnmounted(() => unlisten?.());
   align-items: flex-end;
   padding-bottom: 14px;
   border-bottom: 1px solid var(--border);
+}
+
+.hero {
+  position: relative;
+  padding: 28px 24px 20px;
+  min-height: 150px;
+  border: 1px solid rgb(120 200 255 / 25%);
+  border-radius: var(--radius);
+  background: url("../assets/header-space.svg") center / cover no-repeat, #050816;
+  box-shadow: var(--panel-shadow);
+  overflow: hidden;
+}
+
+.hero h1 {
+  color: #f2f8ff;
+  text-shadow: 0 0 18px rgb(90 220 255 / 45%), 0 2px 6px rgb(0 0 0 / 60%);
+}
+
+.hero .glyph {
+  color: #6fe8ff;
+}
+
+.hero .hud-label {
+  color: rgb(214 232 255 / 78%);
+  text-shadow: 0 1px 3px rgb(0 0 0 / 70%);
 }
 
 h1 {
