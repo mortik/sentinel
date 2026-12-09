@@ -444,8 +444,13 @@ fn rereview(node: &Value, login: &str) -> Option<Rereview> {
         .iter()
         .filter(|(at, author, bot, _)| *at > since && !mine(author) && !bot)
         .count() as i64;
-    let after = |ptr: &str| node.pointer(ptr).and_then(Value::as_str).is_some_and(|at| at > since.as_str());
-    let new_commits = after("/rrHead/nodes/0/commit/committedDate") || after("/rrPushes/nodes/0/createdAt");
+    let after = |ptr: &str| {
+        node.pointer(ptr)
+            .and_then(Value::as_str)
+            .is_some_and(|at| at > since.as_str())
+    };
+    let new_commits =
+        after("/rrHead/nodes/0/commit/committedDate") || after("/rrPushes/nodes/0/createdAt");
     (replies > 0 || new_commits).then_some(Rereview {
         since,
         new_commits,
@@ -474,9 +479,13 @@ fn merged_status(n: &Value) -> Option<&'static str> {
     Some(match merge {
         Some("PENDING" | "EXPECTED") => "pending",
         st if red(st) => {
-            if red(state("/mergeCommit/parents/nodes/0/statusCheckRollup/state")) {
+            if red(state(
+                "/mergeCommit/parents/nodes/0/statusCheckRollup/state",
+            )) {
                 "alreadyRed"
-            } else if state("/repository/defaultBranchRef/target/statusCheckRollup/state") == Some("SUCCESS") {
+            } else if state("/repository/defaultBranchRef/target/statusCheckRollup/state")
+                == Some("SUCCESS")
+            {
                 "fixed"
             } else {
                 "red"
@@ -568,14 +577,14 @@ fn parse_item(n: &Value) -> Option<Item> {
                 state: s(e, "/state"),
             }),
         rereview: None,
-        sub_issues: n.get("subIssuesSummary").filter(|v| v.is_object()).map(|v| SubIssues {
-            total: v.get("total").and_then(Value::as_i64).unwrap_or(0),
-            completed: v.get("completed").and_then(Value::as_i64).unwrap_or(0),
-        }),
-        mergeable: n
-            .get("mergeable")
-            .and_then(Value::as_str)
-            .map(String::from),
+        sub_issues: n
+            .get("subIssuesSummary")
+            .filter(|v| v.is_object())
+            .map(|v| SubIssues {
+                total: v.get("total").and_then(Value::as_i64).unwrap_or(0),
+                completed: v.get("completed").and_then(Value::as_i64).unwrap_or(0),
+            }),
+        mergeable: n.get("mergeable").and_then(Value::as_str).map(String::from),
         projects: nodes("/projectItems/nodes")
             .iter()
             .filter_map(|p| {
@@ -833,7 +842,10 @@ impl Gh {
                 f = ITEM_FIELDS
             )
         };
-        let data = match self.graphql(&query(PROJECT_FIELDS), json!({ "q": q })).await {
+        let data = match self
+            .graphql(&query(PROJECT_FIELDS), json!({ "q": q }))
+            .await
+        {
             Ok(d) => d,
             Err(_) => self.graphql(&query(""), json!({ "q": q })).await?,
         };
@@ -864,7 +876,10 @@ impl Gh {
             })
             .collect();
         let data = self
-            .graphql(&format!("query {{ viewer {{ login }} {} }}", parts.join("\n")), json!({}))
+            .graphql(
+                &format!("query {{ viewer {{ login }} {} }}", parts.join("\n")),
+                json!({}),
+            )
             .await?;
         let login = s(&data, "/viewer/login");
         let mut out = Vec::new();
@@ -875,7 +890,10 @@ impl Gh {
                 .cloned()
                 .unwrap_or_default();
             for m in nodes {
-                let open = m.pointer("/issues/totalCount").and_then(Value::as_i64).unwrap_or(0);
+                let open = m
+                    .pointer("/issues/totalCount")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(0);
                 if open == 0 {
                     continue;
                 }
@@ -896,7 +914,10 @@ impl Gh {
                     url: s(&m, "/url"),
                     due_on: m.get("dueOn").and_then(Value::as_str).map(String::from),
                     open,
-                    closed: m.pointer("/closed/totalCount").and_then(Value::as_i64).unwrap_or(0),
+                    closed: m
+                        .pointer("/closed/totalCount")
+                        .and_then(Value::as_i64)
+                        .unwrap_or(0),
                     issues,
                 });
             }
@@ -930,7 +951,8 @@ impl Gh {
                 json!({ "q": format!("is:pr is:merged author:@me merged:>={since} {qualifier} archived:false sort:updated-desc") }),
             )
             .await?;
-        let day_ago = (now - chrono::Duration::days(1)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        let day_ago =
+            (now - chrono::Duration::days(1)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
         let mut out: Vec<MergedPr> = data
             .pointer("/search/nodes")
             .and_then(Value::as_array)
@@ -1042,7 +1064,9 @@ impl Gh {
             .filter_map(|p| data.pointer(p).and_then(Value::as_array))
             .flatten()
         {
-            let Some(mut item) = parse_item(n) else { continue };
+            let Some(mut item) = parse_item(n) else {
+                continue;
+            };
             if !not_dependabot(&item)
                 || rereviews.iter().any(|r| r.url == item.url)
                 || reviews.iter().chain(&mentioned).any(|r| r.url == item.url)
@@ -1764,8 +1788,14 @@ mod tests {
         println!(
             "epics={} milestones={:?} merged={:?} reviews={} rereviews={} mine={} assigned={} mentioned={} unassigned={}",
             o.epics.len(),
-            o.milestones.iter().map(|m| (&m.title, m.open, m.issues.len())).collect::<Vec<_>>(),
-            o.merged.iter().map(|m| (m.number, &m.status)).collect::<Vec<_>>(),
+            o.milestones
+                .iter()
+                .map(|m| (&m.title, m.open, m.issues.len()))
+                .collect::<Vec<_>>(),
+            o.merged
+                .iter()
+                .map(|m| (m.number, &m.status))
+                .collect::<Vec<_>>(),
             o.reviews.len(),
             o.rereviews.len(),
             o.my_prs.len(),
@@ -1829,8 +1859,19 @@ mod tests {
     #[test]
     fn rereview_counts_human_activity_after_yours() {
         let n = pr(
-            json!([ev("2026-12-01T10:00:00Z", "mortik", "User", "CHANGES_REQUESTED"), ev("2026-12-02T10:00:00Z", "alice", "User", "COMMENTED")]),
-            json!([ev("2026-12-02T11:00:00Z", "ci-bot", "Bot", ""), ev("2026-11-30T10:00:00Z", "alice", "User", "")]),
+            json!([
+                ev(
+                    "2026-12-01T10:00:00Z",
+                    "mortik",
+                    "User",
+                    "CHANGES_REQUESTED"
+                ),
+                ev("2026-12-02T10:00:00Z", "alice", "User", "COMMENTED")
+            ]),
+            json!([
+                ev("2026-12-02T11:00:00Z", "ci-bot", "Bot", ""),
+                ev("2026-11-30T10:00:00Z", "alice", "User", "")
+            ]),
             "2026-12-01T09:00:00Z",
         );
         let rr = rereview(&n, "Mortik").unwrap();
@@ -1843,7 +1884,11 @@ mod tests {
     #[test]
     fn rereview_sees_new_commits_and_skips_approved_or_quiet() {
         let commented = json!([ev("2026-12-01T10:00:00Z", "mortik", "User", "")]);
-        let rr = rereview(&pr(json!([]), commented.clone(), "2026-12-02T08:00:00Z"), "mortik").unwrap();
+        let rr = rereview(
+            &pr(json!([]), commented.clone(), "2026-12-02T08:00:00Z"),
+            "mortik",
+        )
+        .unwrap();
         assert!(rr.new_commits && rr.replies == 0);
         assert!(rereview(&pr(json!([]), commented, "2026-12-01T09:00:00Z"), "mortik").is_none());
         let approved = json!([ev("2026-12-01T10:00:00Z", "mortik", "User", "APPROVED")]);
@@ -1861,12 +1906,30 @@ mod tests {
 
     #[test]
     fn merged_status_blames_only_a_merge_that_broke_main() {
-        assert_eq!(merged_status(&merged("FAILURE", "SUCCESS", "FAILURE")), Some("red"));
-        assert_eq!(merged_status(&merged("FAILURE", "SUCCESS", "PENDING")), Some("red"));
-        assert_eq!(merged_status(&merged("FAILURE", "FAILURE", "FAILURE")), Some("alreadyRed"));
-        assert_eq!(merged_status(&merged("ERROR", "SUCCESS", "SUCCESS")), Some("fixed"));
-        assert_eq!(merged_status(&merged("PENDING", "SUCCESS", "SUCCESS")), Some("pending"));
-        assert_eq!(merged_status(&merged("SUCCESS", "FAILURE", "SUCCESS")), Some("green"));
+        assert_eq!(
+            merged_status(&merged("FAILURE", "SUCCESS", "FAILURE")),
+            Some("red")
+        );
+        assert_eq!(
+            merged_status(&merged("FAILURE", "SUCCESS", "PENDING")),
+            Some("red")
+        );
+        assert_eq!(
+            merged_status(&merged("FAILURE", "FAILURE", "FAILURE")),
+            Some("alreadyRed")
+        );
+        assert_eq!(
+            merged_status(&merged("ERROR", "SUCCESS", "SUCCESS")),
+            Some("fixed")
+        );
+        assert_eq!(
+            merged_status(&merged("PENDING", "SUCCESS", "SUCCESS")),
+            Some("pending")
+        );
+        assert_eq!(
+            merged_status(&merged("SUCCESS", "FAILURE", "SUCCESS")),
+            Some("green")
+        );
         assert_eq!(merged_status(&json!({})), None);
     }
 }
