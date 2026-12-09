@@ -142,7 +142,7 @@ ul {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 9px 14px;
+  padding: 11px 16px;
   border-bottom: 1px solid rgb(var(--accent-rgb) / 7%);
   transition: background 0.12s;
 }
@@ -163,7 +163,7 @@ ul {
 
 .title {
   font-weight: 600;
-  font-size: 15px;
+  font-size: 17px;
   line-height: 1.3;
   overflow-wrap: anywhere;
 }
@@ -174,7 +174,7 @@ ul {
 
 .kind {
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.08em;
   padding: 1px 5px;
@@ -190,13 +190,13 @@ ul {
   -webkit-line-clamp: 2;
   overflow: hidden;
   overflow-wrap: anywhere;
-  font-size: 13px;
+  font-size: 15px;
   line-height: 1.35;
   margin-top: 2px;
 }
 
 .meta {
-  font-size: 13px;
+  font-size: 15px;
   display: flex;
   flex-wrap: wrap;
   gap: 4px 6px;
@@ -205,7 +205,7 @@ ul {
 }
 
 .done-btn {
-  font-size: 11px;
+  font-size: 12.5px;
   padding: 3px 10px;
   opacity: 0;
 }

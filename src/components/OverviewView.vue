@@ -1303,7 +1303,7 @@ ul {
   display: flex;
   align-items: center;
   gap: 8px 12px;
-  padding: 9px 14px;
+  padding: 11px 16px;
   border-bottom: 1px solid rgb(var(--accent-rgb) / 7%);
   transition: background 0.12s;
 }
@@ -1325,8 +1325,8 @@ ul {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 9px 14px;
-  font-size: 13px;
+  padding: 11px 16px;
+  font-size: 15px;
   border-bottom: 1px solid rgb(var(--accent-rgb) / 7%);
   background: color-mix(in srgb, var(--accent) 6%, transparent);
 }
@@ -1335,8 +1335,8 @@ ul {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 7px 14px;
-  font-size: 13px;
+  padding: 9px 16px;
+  font-size: 15px;
   border-bottom: 1px solid rgb(var(--accent-rgb) / 7%);
 }
 
@@ -1356,7 +1356,7 @@ ul {
 .event-time {
   flex: none;
   width: 92px;
-  font-size: 11.5px;
+  font-size: 13px;
 }
 
 .event-title {
@@ -1394,7 +1394,7 @@ ul {
   align-items: center;
   gap: 8px;
   padding: 4px 0 4px 10px;
-  font-size: 13px;
+  font-size: 15px;
   cursor: pointer;
   border-radius: 4px;
 }
@@ -1437,7 +1437,7 @@ ul {
 
 .more {
   margin: 4px 0 0 10px;
-  font-size: 11px;
+  font-size: 12.5px;
   padding: 1px 8px;
 }
 
@@ -1465,7 +1465,7 @@ ul {
   white-space: nowrap;
   text-align: center;
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 600;
   padding: 2px 6px;
   border-radius: 4px;
@@ -1484,7 +1484,7 @@ ul {
 
 .title {
   font-weight: 600;
-  font-size: 14px;
+  font-size: 16px;
   line-height: 1.3;
   overflow-wrap: anywhere;
 }
@@ -1495,7 +1495,7 @@ ul {
 
 .kind {
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.08em;
   padding: 1px 5px;
@@ -1523,7 +1523,7 @@ ul {
   -webkit-line-clamp: 2;
   overflow: hidden;
   overflow-wrap: anywhere;
-  font-size: 13px;
+  font-size: 15px;
   line-height: 1.35;
   margin-top: 2px;
 }
@@ -1533,7 +1533,7 @@ ul {
 }
 
 .meta {
-  font-size: 13px;
+  font-size: 15px;
   display: flex;
   flex-wrap: wrap;
   gap: 4px 6px;
@@ -1543,7 +1543,7 @@ ul {
 
 .label {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11.5px;
   padding: 0 6px;
   color: color-mix(in srgb, var(--c) 70%, var(--label-mix));
   background: color-mix(in srgb, var(--c) 14%, transparent);
@@ -1551,7 +1551,7 @@ ul {
 }
 
 .ask-btn {
-  font-size: 11px;
+  font-size: 12.5px;
   padding: 3px 10px;
   opacity: 0.45;
 }
@@ -1567,7 +1567,7 @@ ul {
 
 .merged-item {
   cursor: pointer;
-  font-size: 13px;
+  font-size: 15px;
 }
 
 .merged-item.broke {
@@ -1584,12 +1584,12 @@ ul {
 }
 
 .quick-btn {
-  font-size: 11px;
+  font-size: 12.5px;
   padding: 3px 10px;
 }
 
 .watch-btn {
-  font-size: 11px;
+  font-size: 12.5px;
   padding: 3px 8px;
   opacity: 0.45;
 }
