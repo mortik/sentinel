@@ -12,6 +12,15 @@
  */
 :root,
 [data-theme="holo"] {
+  --tone-1: #3ee6ff;
+  --tone-2: #ff6bd5;
+  --tone-3: #ffb547;
+  --tone-4: #a78bfa;
+  --tone-5: #3dffa8;
+  --head-tint: 10%;
+  --head-rule-w: 1px;
+  --head-rule-mix: 0%;
+  --panel-shadow: none;
   --void: #03060c;
   --page-bg:
     radial-gradient(ellipse 80% 60% at 70% -10%, rgb(62 230 255 / 10%), transparent 60%),
@@ -63,6 +72,15 @@
 }
 
 [data-theme="classic"] {
+  --tone-1: #4493f8;
+  --tone-2: #db61a2;
+  --tone-3: #d29922;
+  --tone-4: #a371f7;
+  --tone-5: #3fb950;
+  --head-tint: 10%;
+  --head-rule-w: 1px;
+  --head-rule-mix: 0%;
+  --panel-shadow: none;
   --void: #0d1117;
   --page-bg: #0d1117;
   --bg-raised: #161b22;
@@ -111,6 +129,15 @@
 /* Solarized (Ethan Schoonover), light. Body text uses base02/base01 instead of
    base00 so long text keeps AA contrast on base3. */
 [data-theme="solarized-light"] {
+  --tone-1: #268bd2;
+  --tone-2: #d33682;
+  --tone-3: #b58900;
+  --tone-4: #6c71c4;
+  --tone-5: #859900;
+  --head-tint: 12%;
+  --head-rule-w: 2px;
+  --head-rule-mix: 70%;
+  --panel-shadow: none;
   --void: #eee8d5;
   --page-bg: #eee8d5;
   --bg-raised: #fdf6e3;
@@ -147,6 +174,65 @@
   --radius: 4px;
   --heading-case: none;
   --heading-tracking: 0;
+  --control-case: none;
+  --control-tracking: 0;
+  --font-display: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-ui: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-size: 14px;
+  color-scheme: light;
+}
+
+/* Bright and colourful: white cards on a pale sky, each card in its own tone. */
+[data-theme="daylight"] {
+  --tone-1: #0e93ad;
+  --tone-2: #d93a74;
+  --tone-3: #d98a00;
+  --tone-4: #7356d1;
+  --tone-5: #23935b;
+  --head-tint: 16%;
+  --head-rule-w: 3px;
+  --head-rule-mix: 100%;
+  --panel-shadow: 0 1px 2px rgb(15 37 51 / 8%), 0 10px 24px -14px rgb(15 37 51 / 30%);
+  --void: #eaf4f7;
+  --page-bg:
+    radial-gradient(ellipse 70% 50% at 85% -10%, rgb(255 196 120 / 22%), transparent 60%),
+    radial-gradient(ellipse 60% 50% at -10% 110%, rgb(14 147 173 / 12%), transparent 60%),
+    #eef6f8;
+  --bg-raised: #ffffff;
+  --bg-hover: rgb(14 147 173 / 6%);
+  --inset-bg: #f4f9fb;
+  --input-bg: #ffffff;
+  --log-bg: #f4f9fb;
+  --sidebar-bg: #ffffff;
+  --sidebar-shadow: 1px 0 0 #dbe7ec, 4px 0 24px rgb(15 37 51 / 8%);
+  --border: #dbe7ec;
+  --border-strong: #b9ccd4;
+  --text: #17323d;
+  --text-soft: #3d5864;
+  --heading: #0c2530;
+  --muted: #5f7a86;
+  --accent: #0e93ad;
+  --accent-rgb: 14 147 173;
+  --accent-dim: rgb(14 147 173 / 55%);
+  --accent-hover: #0b7d94;
+  --on-accent: #ffffff;
+  --ok: #23935b;
+  --warn: #c27c00;
+  --bad: #d63848;
+  --slack: #b5329b;
+  --discord: #5865f2;
+  --label-mix: #0c2530;
+  --glow: none;
+  --title-glow: none;
+  --logo-glow: none;
+  --dot-glow: none;
+  --panel-blur: none;
+  --panel-brackets: none;
+  --scanlines: 0;
+  --radius: 12px;
+  --heading-case: none;
+  --heading-tracking: -0.01em;
   --control-case: none;
   --control-tracking: 0;
   --font-display: system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -386,6 +472,21 @@ pre {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   backdrop-filter: var(--panel-blur);
+  box-shadow: var(--panel-shadow);
+}
+
+/* A card's icon tile in its header. */
+.ico {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-right: 9px;
+  vertical-align: -6px;
+  font-size: 13px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--tone, var(--accent)) 16%, var(--bg-raised));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone, var(--accent)) 35%, transparent);
 }
 
 .panel::before,

@@ -199,6 +199,20 @@ function jump(entry: NowEntry) {
   setTimeout(() => node.classList.remove("flash"), 1800);
 }
 
+const LOOK: Record<string, { tone: string; icon: string }> = {
+  errors: { tone: "var(--bad)", icon: "🚨" },
+  reviews: { tone: "var(--tone-2)", icon: "👀" },
+  myPrs: { tone: "var(--tone-1)", icon: "🚀" },
+  mentioned: { tone: "var(--tone-4)", icon: "💬" },
+  assigned: { tone: "var(--tone-3)", icon: "📌" },
+  todos: { tone: "var(--tone-5)", icon: "✅" },
+  nextRelease: { tone: "var(--tone-5)", icon: "📦" },
+  unassigned: { tone: "var(--tone-3)", icon: "🛰️" },
+};
+const look = (card: Card) => LOOK[card.key] ?? (card.type === "inbox" ? { tone: "var(--tone-4)", icon: "📨" } : { tone: "var(--tone-3)", icon: "🔭" });
+
+const cardStyle = (card: Card) => ({ "--tone": look(card).tone });
+
 // A repo sector names its only repo in the header already.
 const showRepoBadge = computed(() => !props.target.scope.includes("/"));
 const repoLabel = (repo: string) => repo.split("/")[1] ?? repo;
@@ -458,10 +472,18 @@ onUnmounted(() => unlisten?.());
 
     <div class="cols">
       <div v-for="(col, c) in columns" :key="c" class="col">
-        <template v-for="card in col" :key="card.key">
+        <div
+          v-for="card in col"
+          :key="card.key"
+          class="card-wrap"
+          :style="cardStyle(card)"
+        >
           <section v-if="card.type === 'errors'" id="card-errors" class="card panel">
             <header class="row card-head">
-              <h2>{{ overview?.errors?.deploy || appsignalUnlinked ? "Errors this release" : "Open errors" }}</h2>
+              <h2>
+                <span class="ico" aria-hidden="true">{{ look(card).icon }}</span
+                >{{ overview?.errors?.deploy || appsignalUnlinked ? "Errors this release" : "Open errors" }}
+              </h2>
               <span class="count" :class="{ zero: !overview?.errors?.incidents.length }">
                 [{{ String(overview?.errors?.incidents.length ?? 0).padStart(2, "0") }}]
               </span>
@@ -518,6 +540,7 @@ onUnmounted(() => unlisten?.());
             v-else-if="card.type === 'inbox'"
             :id="`card-${card.input.id}`"
             :input="card.input"
+            :icon="look(card).icon"
             @count="(c) => (inboxCounts[card.input.id] = c)"
             @ask="askInbox"
           />
@@ -526,12 +549,13 @@ onUnmounted(() => unlisten?.());
             id="card-todos"
             :config="config"
             :target-id="target.id"
+            :icon="look(card).icon"
             compact
             @run-started="(r) => emit('run-started', r)"
           />
           <section v-else :id="`card-${card.s.key}`" class="card panel">
             <header class="row card-head">
-              <h2>{{ card.s.title }}</h2>
+              <h2><span class="ico" aria-hidden="true">{{ look(card).icon }}</span>{{ card.s.title }}</h2>
               <span class="count" :class="{ zero: !card.s.items.length }">[{{ String(card.s.items.length).padStart(2, "0") }}]</span>
               <span class="spacer" />
               <span class="muted small hint" :title="card.s.hint">{{ card.s.hint }}</span>
@@ -617,7 +641,7 @@ onUnmounted(() => unlisten?.());
               </div>
             </div>
           </section>
-        </template>
+        </div>
       </div>
     </div>
   </div>
@@ -679,7 +703,7 @@ h1 {
 h2 {
   margin: 0;
   font-size: 14px;
-  color: var(--accent);
+  color: var(--tone, var(--accent));
 }
 
 .small {
@@ -772,6 +796,10 @@ h2 {
   }
 }
 
+.card-wrap {
+  position: relative;
+}
+
 .cols {
   display: grid;
   grid-template-columns: minmax(0, 1.6fr) minmax(320px, 1fr);
@@ -794,8 +822,8 @@ h2 {
 
 .card-head {
   padding: 10px 14px;
-  border-bottom: 1px solid var(--border);
-  background: linear-gradient(90deg, rgb(var(--accent-rgb) / 8%), transparent 70%);
+  border-bottom: var(--head-rule-w) solid color-mix(in srgb, var(--tone, var(--accent)) var(--head-rule-mix), var(--border));
+  background: linear-gradient(90deg, color-mix(in srgb, var(--tone, var(--accent)) var(--head-tint), transparent), transparent 75%);
 }
 
 .hint {
@@ -815,7 +843,7 @@ h2 {
   font-family: var(--font-mono);
   font-size: 13px;
   font-weight: 600;
-  color: var(--accent);
+  color: var(--tone, var(--accent));
   text-shadow: var(--glow);
 }
 

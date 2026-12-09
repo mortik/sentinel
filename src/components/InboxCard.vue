@@ -4,7 +4,7 @@ import type { UnlistenFn } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, on, sourceTag, timeAgo, type InboxItem, type Input } from "../api";
 
-const props = defineProps<{ input: Input }>();
+const props = defineProps<{ input: Input; icon?: string }>();
 const emit = defineEmits<{ count: [n: number]; ask: [item: InboxItem] }>();
 
 const items = ref<InboxItem[]>([]);
@@ -44,7 +44,7 @@ onUnmounted(() => unlisten?.());
 <template>
   <section class="card panel">
     <header class="row card-head">
-      <h2>{{ input.label }}</h2>
+      <h2><span v-if="icon" class="ico" aria-hidden="true">{{ icon }}</span>{{ input.label }}</h2>
       <span class="count" :class="{ zero: !items.length }">[{{ String(items.length).padStart(2, "0") }}]</span>
       <span class="spacer" />
       <span class="muted small hint">open items from this input</span>
@@ -80,21 +80,21 @@ onUnmounted(() => unlisten?.());
 <style scoped>
 .card-head {
   padding: 10px 14px;
-  border-bottom: 1px solid var(--border);
-  background: linear-gradient(90deg, rgb(var(--accent-rgb) / 8%), transparent 70%);
+  border-bottom: var(--head-rule-w) solid color-mix(in srgb, var(--tone, var(--accent)) var(--head-rule-mix), var(--border));
+  background: linear-gradient(90deg, color-mix(in srgb, var(--tone, var(--accent)) var(--head-tint), transparent), transparent 75%);
 }
 
 h2 {
   margin: 0;
   font-size: 14px;
-  color: var(--accent);
+  color: var(--tone, var(--accent));
 }
 
 .count {
   font-family: var(--font-mono);
   font-size: 13px;
   font-weight: 600;
-  color: var(--accent);
+  color: var(--tone, var(--accent));
   text-shadow: var(--glow);
 }
 

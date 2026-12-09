@@ -24,6 +24,13 @@ export const themes: Theme[] = [
     swatch: ["#0d1117", "#161b22", "#4493f8", "#3fb950", "#d29922"],
   },
   {
+    id: "daylight",
+    name: "Daylight",
+    description: "Bright cards, each in its own colour",
+    dark: false,
+    swatch: ["#eef6f8", "#ffffff", "#0e93ad", "#d93a74", "#d98a00"],
+  },
+  {
     id: "solarized-light",
     name: "Solarized light",
     description: "Warm paper tones",
