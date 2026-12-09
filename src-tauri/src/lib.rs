@@ -89,6 +89,38 @@ async fn calendar_today(state: State<'_, Shared>) -> CmdResult<Vec<calendar::Eve
     calendar::today(&http, &cfg.calendar_url).await.map_err(err)
 }
 
+/// The header picture as a data URL, so it can come from anywhere on disk.
+#[tauri::command]
+fn header_image(state: State<'_, Shared>) -> CmdResult<Option<String>> {
+    use base64::Engine;
+    let path = state.config().header_image.trim().to_string();
+    if path.is_empty() {
+        return Ok(None);
+    }
+    let path = config::expand_home(&path);
+    let mime = match path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
+        Some("jpg" | "jpeg") => "image/jpeg",
+        Some("png") => "image/png",
+        Some("webp") => "image/webp",
+        Some("gif") => "image/gif",
+        Some("avif") => "image/avif",
+        Some("svg") => "image/svg+xml",
+        _ => {
+            return Err("The header image must be a JPEG, PNG, WebP, GIF, AVIF or SVG file".into());
+        }
+    };
+    let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(Some(format!(
+        "data:{mime};base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    )))
+}
+
 /// The signed-in Google address, if any.
 #[tauri::command]
 fn google_status(state: State<'_, Shared>) -> Option<String> {
@@ -561,6 +593,7 @@ pub fn run() {
             local_repos,
             calendar_today,
             google_status,
+            header_image,
             google_connect,
             google_disconnect,
             google_calendars,

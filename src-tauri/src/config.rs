@@ -25,6 +25,8 @@ pub struct Config {
     pub google_client_secret: String,
     /// Calendars the Today card reads; empty = your primary calendar.
     pub google_calendars: Vec<String>,
+    /// Local picture for the dashboard header; empty = the built-in one.
+    pub header_image: String,
     pub targets: Vec<Target>,
     pub inputs: Vec<Input>,
     pub schedules: Vec<Schedule>,
@@ -100,6 +102,7 @@ impl Default for Config {
             google_client_id: String::new(),
             google_client_secret: String::new(),
             google_calendars: Vec::new(),
+            header_image: String::new(),
             targets: Vec::new(),
             inputs: Vec::new(),
             schedules: Vec::new(),

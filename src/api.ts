@@ -70,6 +70,7 @@ export interface Config {
   googleClientId: string;
   googleClientSecret: string;
   googleCalendars: string[];
+  headerImage: string;
   targets: Target[];
   inputs: Input[];
   schedules: Schedule[];
@@ -423,6 +424,7 @@ export const api = {
   githubStatus: () => invoke<GithubStatus>("github_status"),
   getOverview: (targetId: string) => invoke<Overview>("get_overview", { targetId }),
   calendarToday: () => invoke<CalendarEvent[]>("calendar_today"),
+  headerImage: () => invoke<string | null>("header_image"),
   googleStatus: () => invoke<string | null>("google_status"),
   googleConnect: (clientId: string, clientSecret: string) => invoke<string>("google_connect", { clientId, clientSecret }),
   googleDisconnect: () => invoke<void>("google_disconnect"),

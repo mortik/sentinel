@@ -377,6 +377,14 @@ async function save() {
           <span class="theme-desc">{{ t.description }}</span>
         </button>
       </div>
+      <label>
+        Dashboard header image
+        <input v-model="draft.headerImage" placeholder="~/Pictures/header.jpg" />
+      </label>
+      <p class="muted small">
+        A picture on this Mac (JPEG, PNG, WebP, …) shown behind the sector dashboard's title, such as a game screenshot or
+        wallpaper. Wide images work best. Leave empty for the built-in starfield.
+      </p>
     </section>
 
     <section class="card panel">

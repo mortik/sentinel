@@ -57,6 +57,10 @@ Follow-ups resume the same Claude session in the same worktree and continue the 
 
 **Open in terminal** continues a run's session interactively (`claude --resume`) in its worktree, with the sector's Claude account and model, so Claude asks for permissions as usual. It opens the system terminal (Terminal.app, `x-terminal-emulator`, `cmd`), an Orca tab, Warp (through a launch configuration Sentinel rewrites, `sentinel.yaml`), or a custom command with `{dir}`, `{command}` and `{title}` (Settings → General).
 
+### Header image
+
+Settings → Theme → *Dashboard header image* takes the path of a picture on your Mac, for example a game screenshot or wallpaper, and shows it behind the sector dashboard's title instead of the built-in starfield. The picture stays on your machine; nothing is added to the repository.
+
 ### Google Calendar
 
 Settings → Calendar → *Connect Google Calendar* signs in with Google in your browser and asks only for read-only calendar access. It needs an OAuth client of your own, set up once in the [Google Cloud console](https://console.cloud.google.com/apis/credentials):

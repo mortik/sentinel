@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { cached } from "../pageCache";
 import { enterToSend } from "../enterToSend";
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from "vue";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
@@ -41,6 +41,16 @@ const appsignalUnlinked = computed(
 const overview = cached<Overview | null>(() => `overview:${props.target.id}`, null);
 const bumps = cached<Item[] | null>(() => `bumps:${props.target.id}`, null);
 const localRepos = cached<LocalRepo[]>(() => `local:${props.target.id}`, []);
+const heroImage = ref<string | null>(null);
+const heroStyle = computed(() => (heroImage.value ? { "--hero-image": `url("${heroImage.value}")` } : {}));
+watch(
+  () => props.config.headerImage,
+  async () => {
+    heroImage.value = await api.headerImage().catch(() => null);
+  },
+  { immediate: true },
+);
+
 const googleConnected = ref(false);
 const hasCalendar = computed(() => googleConnected.value || !!props.config.calendarUrl?.trim());
 const calendar = cached<{ events: CalendarEvent[]; error: string | null }>(() => "calendar", { events: [], error: null });
@@ -562,7 +572,7 @@ onUnmounted(() => {
 
 <template>
   <div class="page">
-    <header class="row head hero">
+    <header class="row head hero" :style="heroStyle">
       <div>
         <div class="hud-label">Sector // {{ target.scope.includes("/") ? "repository" : "organization" }}</div>
         <h1><span class="glyph">◈</span>{{ target.label || target.scope }}</h1>
@@ -1017,7 +1027,7 @@ onUnmounted(() => {
   min-height: 150px;
   border: 1px solid rgb(120 200 255 / 25%);
   border-radius: var(--radius);
-  background: url("../assets/header-space.svg") center / cover no-repeat, #050816;
+  background: var(--hero-image, url("../assets/header-space.svg")) center / cover no-repeat, #050816;
   box-shadow: var(--panel-shadow);
   overflow: hidden;
 }
