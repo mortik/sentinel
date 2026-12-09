@@ -215,6 +215,7 @@ export interface Item {
   reviewDecision: string | null;
   autoMerge?: string | null;
   mergeQueue?: { position: number | null; state: string } | null;
+  mergeable?: "MERGEABLE" | "CONFLICTING" | "UNKNOWN" | null;
   checks: string | null;
   labels: Label[];
   assignees: string[];
@@ -542,6 +543,23 @@ export function reposOfTarget(target: Target | undefined): string[] {
 }
 
 /** Merge queue position and state, or that auto-merge is on; a queued PR shows only the queue. */
+/** Green, approved (or no review required), no conflict, and not already left to auto-merge or the queue. */
+export function readyToMerge(i: Item) {
+  return (
+    i.kind === "pr" &&
+    !i.isDraft &&
+    i.checks === "SUCCESS" &&
+    i.mergeable === "MERGEABLE" &&
+    (i.reviewDecision === "APPROVED" || i.reviewDecision === null) &&
+    !i.autoMerge &&
+    !i.mergeQueue
+  );
+}
+
+export function checksFailing(i: Item) {
+  return i.checks === "FAILURE" || i.checks === "ERROR";
+}
+
 export function mergeBadge(i: { autoMerge?: string | null; mergeQueue?: { position: number | null; state: string } | null }) {
   const q = i.mergeQueue;
   if (q) {

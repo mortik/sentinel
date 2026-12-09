@@ -173,6 +173,9 @@ pub struct Item {
     pub auto_merge: Option<String>,
     #[serde(default)]
     pub merge_queue: Option<QueueEntry>,
+    /// MERGEABLE, CONFLICTING or UNKNOWN (GitHub computes it lazily).
+    #[serde(default)]
+    pub mergeable: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty", default)]
     pub projects: Vec<ProjectStatus>,
     #[serde(skip_serializing_if = "Vec::is_empty", default)]
@@ -250,7 +253,7 @@ pub struct NextRelease {
 const ITEM_FIELDS: &str = r#"
   __typename
   ... on PullRequest {
-    number title url isDraft createdAt updatedAt reviewDecision
+    number title url isDraft createdAt updatedAt reviewDecision mergeable
     author { login } repository { nameWithOwner }
     labels(first: 6) { nodes { name color } }
     assignees(first: 5) { nodes { login } }
@@ -414,6 +417,10 @@ fn parse_item(n: &Value) -> Option<Item> {
                 position: e.get("position").and_then(Value::as_i64),
                 state: s(e, "/state"),
             }),
+        mergeable: n
+            .get("mergeable")
+            .and_then(Value::as_str)
+            .map(String::from),
         projects: nodes("/projectItems/nodes")
             .iter()
             .filter_map(|p| {

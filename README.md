@@ -8,7 +8,7 @@ For each target (an org such as `fleetyards`, or a repo such as `fleetyards/flee
 
 - **Review requested** — open PRs waiting on your review
 - **Assigned to you** — open issues assigned to you
-- **Your pull requests** — with CI and review state
+- **Your pull requests** — with CI, review and merge state; ones ready to merge (green, approved, no conflict, not already on auto-merge or in the queue) come first, then ones with failing checks, a conflict or changes requested
 - **Mentions** — open items mentioning you that are not yours, until you comment or review after the latest mention (bots and items already in review requests are left out)
 - **Unassigned issues** — open issues nobody has picked up
 

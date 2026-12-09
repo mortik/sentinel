@@ -6,9 +6,11 @@ import type { UnlistenFn } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   api,
+  checksFailing,
   inboxPresets,
   mergeBadge,
   on,
+  readyToMerge,
   timeAgo,
   type Config,
   type ErrorIncident,
@@ -52,8 +54,11 @@ const nextRelease = computed(() => {
 });
 
 function needsAction(i: Item) {
-  return i.checks === "FAILURE" || i.checks === "ERROR" || i.reviewDecision === "CHANGES_REQUESTED";
+  return checksFailing(i) || i.mergeable === "CONFLICTING" || i.reviewDecision === "CHANGES_REQUESTED";
 }
+
+// Ready to merge on top, then what needs fixing, then the rest.
+const prRank = (i: Item) => (readyToMerge(i) ? 0 : needsAction(i) ? 1 : 2);
 
 // Cards are ordered by how soon they need you: production errors, people
 // waiting on you, your own work, then reference lists. Empty cards sink.
@@ -75,15 +80,15 @@ const errorsOrder = computed(() => {
 const sections = computed(() => {
   const o = overview.value;
   if (!o) return [];
-  const myPrs = [...o.myPrs].sort((a, b) => Number(needsAction(b)) - Number(needsAction(a)));
+  const myPrs = [...o.myPrs].sort((a, b) => prRank(a) - prRank(b));
   const listed = [
     { key: "reviews", title: "Review requested", hint: "PRs waiting on your review", items: o.reviews, rank: 1 },
     {
       key: "myPrs",
       title: "Your pull requests",
-      hint: "Open PRs you authored; failing or with changes requested first",
+      hint: "Open PRs you authored; ready to merge first, then failing, conflicting or with changes requested",
       items: myPrs,
-      rank: myPrs.some(needsAction) ? 2 : 5,
+      rank: myPrs.some((i) => readyToMerge(i) || needsAction(i)) ? 2 : 5,
     },
     { key: "mentioned", title: "Mentions", hint: "Mentions you have not answered yet", items: o.mentioned, rank: 3 },
     { key: "assigned", title: "Assigned to you", hint: "Open issues on your plate", items: o.assigned, rank: 4 },
@@ -381,7 +386,7 @@ onUnmounted(() => unlisten?.());
         <p v-if="s.error" class="error view-error">{{ s.error }}</p>
         <p v-else-if="!s.items.length" class="none hud-label">// All clear</p>
         <ul>
-          <li v-for="i in s.items" :key="i.url" class="item">
+          <li v-for="i in s.items" :key="i.url" class="item" :class="{ ready: s.key === 'myPrs' && readyToMerge(i) }">
             <div class="item-main" role="link" tabindex="0" @click="openUrl(i.url)" @keydown.enter="openUrl(i.url)">
               <div class="title">
                 <span class="kind" :class="i.kind">{{ i.kind === "pr" ? "PR" : "ISS" }}</span>
@@ -393,11 +398,13 @@ onUnmounted(() => unlisten?.());
                   <span v-if="nextRelease.shipped.has(i.url)" class="badge ok">shipped</span>
                   <span v-else class="badge info">PR open</span>
                 </template>
+                <span v-if="s.key === 'myPrs' && readyToMerge(i)" class="badge ok" title="Checks green, approved, no conflict">ready to merge</span>
                 <span v-if="i.isDraft" class="badge">draft</span>
                 <span v-if="i.issueType" class="badge info">{{ i.issueType }}</span>
                 <span v-for="p in i.projects ?? []" :key="p.number" class="badge">{{ p.status ?? "no status" }}</span>
                 <span v-if="reviewBadge(i)" class="badge" :class="reviewBadge(i)!.cls">{{ reviewBadge(i)!.text }}</span>
                 <span v-if="checksBadge(i)" class="badge" :class="checksBadge(i)!.cls">{{ checksBadge(i)!.text }}</span>
+                <span v-if="i.mergeable === 'CONFLICTING'" class="badge bad" title="Merge conflict with the base branch">conflict</span>
                 <span v-if="mergeBadge(i)" class="badge" :class="mergeBadge(i)!.cls" :title="mergeBadge(i)!.title">{{
                   mergeBadge(i)!.text
                 }}</span>
@@ -566,6 +573,11 @@ ul {
 
 .item:hover {
   background: var(--bg-hover);
+}
+
+.item.ready {
+  box-shadow: inset 3px 0 0 var(--ok);
+  background: color-mix(in srgb, var(--ok) 6%, transparent);
 }
 
 .item-main {
