@@ -24,8 +24,8 @@ import TodoPanel from "./TodoPanel.vue";
 import InboxCard from "./InboxCard.vue";
 import { canWatchGreen, toggleWatchGreen, watchedGreen } from "../greenWatch";
 
-const props = defineProps<{ target: Target; config: Config }>();
-const emit = defineEmits<{ "run-started": [run: Run]; "open-settings": [] }>();
+const props = defineProps<{ target: Target; config: Config; runs: Run[] }>();
+const emit = defineEmits<{ "run-started": [run: Run]; "open-settings": []; "open-run": [id: string] }>();
 
 // A sector not yet linked to AppSignal still gets the card, pointing at the
 // setting, as soon as there is an AppSignal input to link.
@@ -102,6 +102,87 @@ const columns = computed<Card[][]>(() => {
   );
   return [left, right];
 });
+
+type NowEntry = { text: string; title: string; target: string } | { text: string; title: string; run: string };
+type NowGroup = { label: string; cls: "bad" | "warn" | "ok" | "info"; card: string; entries: NowEntry[] };
+const NOW_MAX = 3;
+const BLOCKED_RUN_DAYS = 2;
+
+const prEntry = (i: Item): NowEntry => ({ text: `#${i.number}`, title: `${i.repo}#${i.number} ${i.title}`, target: i.url });
+
+// Everything that needs you, most urgent first, across the cards.
+const nowGroups = computed<NowGroup[]>(() => {
+  const o = overview.value;
+  const since = Date.now() - BLOCKED_RUN_DAYS * 86_400_000;
+  const blocked = props.runs.filter(
+    (r) =>
+      r.targetId === props.target.id &&
+      r.denials.length &&
+      r.status !== "running" &&
+      r.status !== "queued" &&
+      Date.parse(r.finishedAt ?? r.createdAt) > since,
+  );
+  const mine = o?.myPrs ?? [];
+  const groups: NowGroup[] = [
+    {
+      label: "Run blocked",
+      cls: "bad",
+      card: "",
+      entries: blocked.map((r) => ({
+        text: r.number ? `#${r.number}` : r.repo.split("/")[1],
+        title: `${r.repo}: ${r.prompt.slice(0, 120)}\n${r.denials.length} tool call(s) need approval`,
+        run: r.id,
+      })),
+    },
+    {
+      label: "New errors",
+      cls: "bad",
+      card: "errors",
+      entries: (o?.errors?.incidents ?? [])
+        .filter((e) => e.new)
+        .map((e) => ({ text: `#${e.number}`, title: `${e.name}${e.message ? `: ${e.message}` : ""}`, target: `error:${e.number}` })),
+    },
+    { label: "Checks failing", cls: "bad", card: "myPrs", entries: mine.filter(checksFailing).map(prEntry) },
+    { label: "Conflict", cls: "bad", card: "myPrs", entries: mine.filter((i) => i.mergeable === "CONFLICTING").map(prEntry) },
+    {
+      label: "Changes requested",
+      cls: "warn",
+      card: "myPrs",
+      entries: mine.filter((i) => i.reviewDecision === "CHANGES_REQUESTED").map(prEntry),
+    },
+    { label: "Ready to merge", cls: "ok", card: "myPrs", entries: mine.filter(readyToMerge).map(prEntry) },
+    { label: "Review", cls: "info", card: "reviews", entries: (o?.reviews ?? []).map(prEntry) },
+    { label: "Mentions", cls: "info", card: "mentioned", entries: (o?.mentioned ?? []).map(prEntry) },
+    ...inboxCards.value.map(
+      (input): NowGroup => ({
+        label: input.label,
+        cls: "info",
+        card: input.id,
+        entries: inboxCounts[input.id] ? [{ text: `${inboxCounts[input.id]}×`, title: `Open items from ${input.label}`, target: `card:${input.id}` }] : [],
+      }),
+    ),
+  ];
+  return groups
+    .filter((g) => g.entries.length)
+    .map((g) =>
+      g.entries.length > NOW_MAX && g.card
+        ? { ...g, entries: [{ text: `${g.entries.length}×`, title: g.entries.map((e) => e.title).join("\n"), target: `card:${g.card}` }] }
+        : g,
+    );
+});
+
+function jump(entry: NowEntry) {
+  if ("run" in entry) return emit("open-run", entry.run);
+  const node = entry.target.startsWith("card:")
+    ? document.getElementById(`card-${entry.target.slice(5)}`)
+    : document.querySelector(`[data-key="${CSS.escape(entry.target)}"]`);
+  if (!node) return;
+  node.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" });
+  node.classList.remove("flash");
+  void (node as HTMLElement).offsetWidth;
+  node.classList.add("flash");
+  setTimeout(() => node.classList.remove("flash"), 1800);
+}
 
 const presets = computed(() => {
   if (asking.value?.inbox) return inboxPresets;
@@ -300,6 +381,16 @@ onUnmounted(() => unlisten?.());
 
     <div v-if="error" class="error">{{ error }}</div>
 
+    <nav v-if="nowGroups.length" class="now panel" aria-label="Needs you now">
+      <span class="hud-label now-label">Now</span>
+      <span v-for="g in nowGroups" :key="g.label" class="now-group badge" :class="g.cls">
+        {{ g.label }}
+        <button v-for="(entry, n) in g.entries" :key="n" class="now-jump" :title="entry.title" @click="jump(entry)">
+          {{ entry.text }}
+        </button>
+      </span>
+    </nav>
+
     <div class="cols">
       <div v-for="(col, c) in columns" :key="c" class="col">
         <template v-for="card in col" :key="card.key">
@@ -334,7 +425,7 @@ onUnmounted(() => unlisten?.());
               <template v-else>// No open errors</template>
             </p>
             <ul v-else>
-              <li v-for="e in overview.errors!.incidents" :key="e.number" class="item">
+              <li v-for="e in overview.errors!.incidents" :key="e.number" class="item" :data-key="`error:${e.number}`">
                 <div class="item-main" role="link" tabindex="0" @click="e.url && openUrl(e.url)" @keydown.enter="e.url && openUrl(e.url)">
                   <div class="title">
                     <span class="kind err">ERR</span>
@@ -383,7 +474,7 @@ onUnmounted(() => unlisten?.());
             <p v-if="card.s.error" class="error view-error">{{ card.s.error }}</p>
             <p v-else-if="!card.s.items.length" class="none hud-label">// All clear</p>
             <ul>
-              <li v-for="i in card.s.items" :key="i.url" class="item" :class="{ ready: card.s.key === 'myPrs' && readyToMerge(i) }">
+              <li v-for="i in card.s.items" :key="i.url" class="item" :data-key="i.url" :class="{ ready: card.s.key === 'myPrs' && readyToMerge(i) }">
                 <div class="item-main" role="link" tabindex="0" @click="openUrl(i.url)" @keydown.enter="openUrl(i.url)">
                   <div class="title">
                     <span class="kind" :class="i.kind">{{ i.kind === "pr" ? "PR" : "ISS" }}</span>
@@ -503,6 +594,52 @@ h2 {
   padding: 3px 10px;
   color: var(--text);
   border-color: var(--border);
+}
+
+.now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 10px 14px;
+}
+
+.now-label {
+  margin-right: 2px;
+}
+
+.now-group {
+  font-size: 11.5px;
+  padding: 2px 4px 2px 8px;
+}
+
+.now-jump {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-transform: none;
+  letter-spacing: 0;
+  padding: 0 6px;
+  color: inherit;
+  border-color: currentcolor;
+  background: transparent;
+}
+
+.now-jump:hover {
+  background: color-mix(in srgb, currentcolor 15%, transparent);
+}
+
+.flash {
+  animation: flash 1.8s ease-out;
+}
+
+@keyframes flash {
+  0%,
+  30% {
+    background: rgb(var(--accent-rgb) / 22%);
+  }
+  100% {
+    background: transparent;
+  }
 }
 
 .cols {

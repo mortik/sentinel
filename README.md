@@ -12,6 +12,8 @@ For each target (an org such as `fleetyards`, or a repo such as `fleetyards/flee
 - **Mentions** — open items mentioning you that are not yours, until you comment or review after the latest mention (bots and items already in review requests are left out)
 - **Unassigned issues** — open issues nobody has picked up
 
+A **Now** strip above the cards lists what needs you, most urgent first: runs of this sector blocked on a tool call in the last two days, new errors from this deploy, your PRs with failing checks, a conflict, changes requested or ready to merge, review requests, mentions and inbox cards with open items. Each entry jumps to its row (or opens the run); a group of more than three becomes one jump to its card.
+
 Cards keep their place on every poll. The left column holds what needs you: errors, review requests, your PRs, mentions, inbox cards and assigned issues. The right column holds todos, the next release and the issue lists. Below 980 px wide they stack into one column.
 
 Instead of the generic unassigned list, a target can define **open issue views**. Each view filters by:
