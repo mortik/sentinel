@@ -37,6 +37,7 @@ const appsignalUnlinked = computed(
 );
 
 const overview = cached<Overview | null>(() => `overview:${props.target.id}`, null);
+const bumps = cached<Item[] | null>(() => `bumps:${props.target.id}`, null);
 const loading = ref(false);
 const error = ref<string | null>(null);
 const asking = ref<{ item: Item | null; inbox?: InboxItem; repo: string; prompt: string } | null>(null);
@@ -71,6 +72,7 @@ type Card =
   | { key: string; type: "errors" }
   | { key: string; type: "inbox"; input: Config["inputs"][number] }
   | { key: string; type: "todos" }
+  | { key: string; type: "runs" }
   | { key: string; type: "section"; s: Section };
 
 // Cards keep their place on every poll so you can find them without looking:
@@ -98,9 +100,12 @@ const columns = computed<Card[][]>(() => {
     section({ key: "mentioned", title: "Mentions", hint: "Mentions you have not answered yet", items: o.mentioned }),
     ...inboxCards.value.map((input): Card => ({ key: input.id, type: "inbox", input })),
     section({ key: "assigned", title: "Assigned to you", hint: "Open issues on your plate", items: o.assigned }),
+    { key: "runs", type: "runs" },
   );
   if (o.nextRelease.length)
     right.push(section({ key: "nextRelease", title: "Next release", hint: nextRelease.value.hint, items: nextRelease.value.items }));
+  if (bumps.value?.length)
+    right.push(section({ key: "bumps", title: "Dependency bumps", hint: "Open Dependabot PRs; check one with Claude", items: bumps.value }));
   right.push(
     ...(o.views.length
       ? o.views.map((v) => section({ key: v.id, title: v.title, hint: v.query, items: v.items, error: v.error }))
@@ -203,6 +208,8 @@ const LOOK: Record<string, { tone: string; icon: string }> = {
   errors: { tone: "var(--bad)", icon: "🚨" },
   reviews: { tone: "var(--tone-2)", icon: "👀" },
   myPrs: { tone: "var(--tone-1)", icon: "🚀" },
+  runs: { tone: "var(--tone-1)", icon: "🤖" },
+  bumps: { tone: "var(--tone-3)", icon: "🧩" },
   mentioned: { tone: "var(--tone-4)", icon: "💬" },
   assigned: { tone: "var(--tone-3)", icon: "📌" },
   todos: { tone: "var(--tone-5)", icon: "✅" },
@@ -264,6 +271,21 @@ const MERGED: Record<MergedPr["status"], { cls: string; text: string; title: str
   green: { cls: "ok", text: "green", title: "Checks on the merge commit passed" },
 };
 
+const RUN_RECENT_HOURS = 24;
+const RUN_MAX = 8;
+const runStatusClass = (s: Run["status"]) =>
+  ({ done: "ok", failed: "bad", running: "info", queued: "info", stopped: "warn", interrupted: "warn" })[s];
+const runBlocked = (r: Run) => r.denials.length > 0 && r.status !== "running" && r.status !== "queued";
+// This sector's runs: active and blocked ones first, then what finished in the last day.
+const sectorRuns = computed(() => {
+  const since = Date.now() - RUN_RECENT_HOURS * 3_600_000;
+  const rank = (r: Run) => (r.status === "running" || r.status === "queued" ? 0 : runBlocked(r) ? 1 : 2);
+  return props.runs
+    .filter((r) => r.targetId === props.target.id && (rank(r) < 2 || Date.parse(r.finishedAt ?? r.createdAt) > since))
+    .sort((a, b) => rank(a) - rank(b) || b.createdAt.localeCompare(a.createdAt))
+    .slice(0, RUN_MAX);
+});
+
 const PROMPT = {
   review: "Review this pull request. Point out bugs and risky changes, with file:line references.",
   fixCi: "Fix the failing CI checks on this PR and push the fix to its branch.",
@@ -277,6 +299,12 @@ function quickAction(i: Item, card: string) {
     return { label: "Fix CI", prompt: PROMPT.fixCi, title: "Start a Claude run that fixes the failing checks and pushes to the PR branch" };
   if (card === "myPrs" && i.reviewDecision === "CHANGES_REQUESTED")
     return { label: "Address review", prompt: PROMPT.address, title: "Start a Claude run that addresses the review comments and pushes" };
+  if (card === "bumps")
+    return {
+      label: "Check bump",
+      prompt: "Check this dependency update: read the changelog for breaking changes, check how we use the package, and say whether it is safe to merge.",
+      title: "Start a Claude run that checks this update; nothing is merged or posted",
+    };
   if (card === "reviews")
     return { label: "Review", prompt: PROMPT.review, title: "Start a Claude run that reviews this PR locally; nothing is posted to GitHub" };
   return null;
@@ -321,7 +349,9 @@ const presets = computed(() => {
 async function load() {
   loading.value = true;
   try {
-    overview.value = await api.getOverview(props.target.id);
+    const [o, b] = await Promise.all([api.getOverview(props.target.id), api.getDependabot(props.target.id).catch(() => null)]);
+    overview.value = o;
+    bumps.value = b;
     error.value = null;
   } catch (e) {
     error.value = String(e);
@@ -588,6 +618,30 @@ onUnmounted(() => {
             @count="(c) => (inboxCounts[card.input.id] = c)"
             @ask="askInbox"
           />
+          <section v-else-if="card.type === 'runs'" id="card-runs" class="card panel">
+            <header class="row card-head">
+              <h2><span class="ico" aria-hidden="true">{{ look(card).icon }}</span>Claude runs</h2>
+              <span class="count" :class="{ zero: !sectorRuns.length }">[{{ String(sectorRuns.length).padStart(2, "0") }}]</span>
+              <span class="spacer" />
+              <span class="muted small hint">Running and blocked runs, then the last day's</span>
+            </header>
+            <p v-if="!sectorRuns.length" class="none hud-label">// No runs today</p>
+            <ul v-else>
+              <li v-for="r in sectorRuns" :key="r.id" class="item" :data-key="`run:${r.id}`">
+                <span v-if="showRepoBadge" class="repo-badge" :style="repoStyle(r.repo)" :title="r.repo">{{ repoLabel(r.repo) }}</span>
+                <div class="item-main" role="link" tabindex="0" @click="emit('open-run', r.id)" @keydown.enter="emit('open-run', r.id)">
+                  <div class="title run-prompt">{{ r.prompt }}</div>
+                  <div class="meta muted">
+                    <span class="badge" :class="runStatusClass(r.status)">{{ r.status }}</span>
+                    <span v-if="runBlocked(r)" class="badge warn">needs approval</span>
+                    <span v-if="r.number" class="mono">#{{ r.number }}</span>
+                    <span class="mono">T-{{ timeAgo(r.createdAt) }}</span>
+                    <span v-if="r.costUsd" class="mono">${{ r.costUsd.toFixed(2) }}</span>
+                  </div>
+                </div>
+              </li>
+            </ul>
+          </section>
           <TodoPanel
             v-else-if="card.type === 'todos'"
             id="card-todos"
@@ -999,6 +1053,14 @@ ul {
 .item.ready {
   box-shadow: inset 3px 0 0 var(--ok);
   background: color-mix(in srgb, var(--ok) 6%, transparent);
+}
+
+.run-prompt {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-weight: 500;
 }
 
 .item-main {
