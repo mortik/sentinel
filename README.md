@@ -32,6 +32,8 @@ A **Now** strip above the cards lists what needs you, most urgent first: runs of
 
 Switch sectors with the tabs at the top of the dashboard header, or with ⌘1–⌘9 in the order of Settings. The narrow bar on the left opens the dashboard, Releases, Dependabot, Inbox, Todos, Runs, Schedules and Settings; hover an icon for its name. Counts on the icons show unread inbox items, open todos and active runs, and the bottom icon shows the GitHub link and scans on click.
 
+The first load of a sector shows a radar with what it is fetching; afterwards a card whose data is refreshing gets a scan line along its top, and the header says what is syncing.
+
 Cards keep their place on every poll. Each card has its own colour and icon; click a card's heading to see it full screen (Esc closes it), and drag its bottom edge to change its height (double-click the edge to reset). The *Daylight* theme in Settings is a bright alternative to the HUD.
 
 Cards keep their place on every poll. The left column holds what needs you: errors, reviews, your PRs, mentions, inbox cards and assigned issues. The right column holds todos, the next release and the issue lists. Below 980 px wide they stack into one column.
