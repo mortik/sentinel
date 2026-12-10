@@ -302,7 +302,16 @@ button {
   transition:
     background 0.15s,
     box-shadow 0.15s,
-    border-color 0.15s;
+    border-color 0.15s,
+    transform 0.08s ease-out;
+}
+
+button:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+button.zap {
+  animation: zap 0.45s ease-out;
 }
 
 button:hover:not(:disabled) {
@@ -547,6 +556,20 @@ pre {
   border-radius: var(--radius);
   padding: 8px 12px;
   white-space: pre-wrap;
+}
+
+@keyframes zap {
+  from {
+    box-shadow:
+      0 0 0 0 rgb(var(--accent-rgb) / 55%),
+      0 0 14px rgb(var(--accent-rgb) / 35%);
+  }
+
+  to {
+    box-shadow:
+      0 0 0 9px rgb(var(--accent-rgb) / 0%),
+      0 0 14px rgb(var(--accent-rgb) / 0%);
+  }
 }
 
 @keyframes pulse {
