@@ -645,7 +645,9 @@ pub fn initial_prompt(repo: &str, number: Option<i64>, request: &str) -> String 
 }
 
 /// Sets up a worktree as a run would and opens an interactive claude in it,
-/// without recording a run: the conversation lives in the terminal.
+/// without recording a run: the conversation lives in the terminal. A second
+/// start on the same item reopens that conversation, with `prompt` as the
+/// next message when given.
 pub async fn open_in_terminal(
     state: &Shared,
     target_id: &str,
@@ -654,18 +656,55 @@ pub async fn open_in_terminal(
     prompt: &str,
 ) -> Result<PathBuf> {
     let target = state.require_target(target_id)?;
-    let token = state.gh_token().await?;
+    let cfg = state.config();
     let mut run = db::new_run(&target.id, repo, number, prompt, Source::Dashboard);
-    let dir = prepare_worktree(state, &target, &mut run, &token, true).await?;
-    let prompt = if prompt.trim().is_empty() && number.is_none() {
+    let first_prompt = if prompt.trim().is_empty() && number.is_none() {
         None
     } else {
         Some(initial_prompt(repo, number, prompt.trim()))
     };
-    let cfg = state.config();
-    let command =
-        crate::terminal::claude_command(&cfg.claude_bin, &target, &run, prompt.as_deref());
+
+    if let Some(session) = crate::sessions::find(state, &target.id, repo, number) {
+        let command = if crate::sessions::has_transcript(target.claude_dir(), &session.session_id) {
+            run.session_id = Some(session.session_id.clone());
+            let next = Some(prompt.trim()).filter(|p| !p.is_empty());
+            crate::terminal::claude_command(&cfg.claude_bin, &target, &run, next, None)
+        } else {
+            crate::terminal::claude_command(
+                &cfg.claude_bin,
+                &target,
+                &run,
+                first_prompt.as_deref(),
+                Some(&session.session_id),
+            )
+        };
+        let dir = PathBuf::from(&session.dir);
+        crate::terminal::open(&cfg.terminal, &dir, &command, &crate::terminal::title(&run)).await?;
+        return Ok(dir);
+    }
+
+    let token = state.gh_token().await?;
+    let dir = prepare_worktree(state, &target, &mut run, &token, true).await?;
+    let session_id = uuid::Uuid::new_v4().to_string();
+    let command = crate::terminal::claude_command(
+        &cfg.claude_bin,
+        &target,
+        &run,
+        first_prompt.as_deref(),
+        Some(&session_id),
+    );
     crate::terminal::open(&cfg.terminal, &dir, &command, &crate::terminal::title(&run)).await?;
+    crate::sessions::remember(
+        state,
+        crate::sessions::TerminalSession {
+            target_id: target.id.clone(),
+            repo: repo.to_string(),
+            number,
+            dir: dir.to_string_lossy().to_string(),
+            session_id,
+            started_at: chrono::Utc::now().to_rfc3339(),
+        },
+    )?;
     Ok(dir)
 }
 

@@ -23,6 +23,7 @@ import {
   type Run,
   type Target,
   terminalName,
+  type TerminalSession,
 } from "../api";
 import TodoPanel from "./TodoPanel.vue";
 import InboxCard from "./InboxCard.vue";
@@ -63,6 +64,7 @@ const asking = ref<{ item: Item | null; inbox?: InboxItem; repo: string; prompt:
 const starting = ref(false);
 const startError = ref<string | null>(null);
 let unlisten: UnlistenFn | undefined;
+let unlistenSessions: UnlistenFn | undefined;
 
 // Shipped first: those are what the next release already carries.
 const nextRelease = computed(() => {
@@ -405,7 +407,49 @@ function quickAction(i: Item, card: string) {
 
 const quickStarting = ref<string | null>(null);
 
+const terminalSessions = ref<TerminalSession[]>([]);
+
+async function loadSessions() {
+  terminalSessions.value = await api.terminalSessions(props.target.id).catch(() => []);
+}
+
+const sameRepo = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+function sessionFor(repo: string, number: number | null) {
+  return terminalSessions.value.find((s) => sameRepo(s.repo, repo) && s.number === number) ?? null;
+}
+
+// Runs on the item that can still be picked up: running, or with their worktree in place. Newest first.
+function openRunsFor(repo: string, number: number | null) {
+  return props.runs.filter(
+    (r) =>
+      r.targetId === props.target.id &&
+      sameRepo(r.repo, repo) &&
+      r.number === number &&
+      (r.worktree || r.status === "running" || r.status === "queued"),
+  );
+}
+
+function quickRun(i: Item, prompt: string) {
+  return openRunsFor(i.repo, i.number).find((r) => r.prompt === prompt) ?? null;
+}
+
+function claudeTitle(i: Item) {
+  const runs = openRunsFor(i.repo, i.number).length;
+  const session = sessionFor(i.repo, i.number);
+  const parts = [
+    runs ? `${runs} open run${runs === 1 ? "" : "s"}` : "",
+    session ? `a ${terminalName(props.config.terminal)} session` : "",
+  ].filter(Boolean);
+  return parts.length ? `Has ${parts.join(" and ")}; open the Claude dialog to pick one up` : "Start a Claude run on this item";
+}
+
 async function startQuick(i: Item, prompt: string) {
+  const existing = quickRun(i, prompt);
+  if (existing) {
+    emit("open-run", existing.id);
+    return;
+  }
   if (quickStarting.value) return;
   quickStarting.value = i.url;
   error.value = null;
@@ -528,6 +572,7 @@ async function startInTerminal() {
     const context = await inboxContext();
     await api.startTerminal(props.target.id, repo, item?.number ?? null, [prompt.trim(), context].filter(Boolean).join("\n\n"));
     asking.value = null;
+    await loadSessions();
   } catch (e) {
     startError.value = String(e);
   } finally {
@@ -563,13 +608,18 @@ const onKey = (e: KeyboardEvent) => {
 onMounted(async () => {
   window.addEventListener("keydown", onKey);
   googleConnected.value = !!(await api.googleStatus().catch(() => null));
-  await load();
-  unlisten = await on("poll-done", load);
+  await Promise.all([load(), loadSessions()]);
+  unlisten = await on("poll-done", () => {
+    load();
+    loadSessions();
+  });
+  unlistenSessions = await on("terminal-sessions-changed", loadSessions);
 });
 onUnmounted(() => {
   clearInterval(clock);
   window.removeEventListener("keydown", onKey);
   unlisten?.();
+  unlistenSessions?.();
 });
 </script>
 
@@ -614,6 +664,20 @@ onUnmounted(() => {
         <span class="spacer" />
         <button @click="asking = null">Cancel</button>
       </div>
+      <div v-if="asking.item && openRunsFor(asking.item.repo, asking.item.number).length" class="open-runs">
+        <span class="hud-label">Open runs</span>
+        <button
+          v-for="r in openRunsFor(asking.item.repo, asking.item.number)"
+          :key="r.id"
+          class="open-run"
+          :title="r.prompt"
+          @click="emit('open-run', r.id); asking = null"
+        >
+          <span class="badge" :class="{ info: r.status === 'running' || r.status === 'queued' }">{{ r.status }}</span>
+          <span class="open-run-text">{{ r.prompt }}</span>
+          <span class="muted">{{ timeAgo(r.createdAt) }} ago</span>
+        </button>
+      </div>
       <div class="presets">
         <button v-for="p in presets" :key="p" class="preset" @click="asking.prompt = p">{{ p }}</button>
       </div>
@@ -627,10 +691,14 @@ onUnmounted(() => {
         <span class="spacer" />
         <button
           :disabled="starting || !asking.repo.includes('/')"
-          title="Open an interactive claude in a new worktree, in your terminal. Nothing is recorded under Runs."
+          :title="
+            sessionFor(asking.repo, asking.item?.number ?? null)
+              ? 'Reopen the conversation you started here, in its worktree. What you typed above is sent as the next message.'
+              : 'Open an interactive claude in a new worktree, in your terminal. Nothing is recorded under Runs.'
+          "
           @click="startInTerminal"
         >
-          Start in {{ terminalName(config.terminal) }}
+          {{ sessionFor(asking.repo, asking.item?.number ?? null) ? "Reopen" : "Start" }} in {{ terminalName(config.terminal) }}
         </button>
         <button class="primary" :disabled="starting || !asking.prompt.trim() || !asking.repo.includes('/')" @click="start">
           {{ starting ? "Starting…" : "Start run" }}
@@ -971,13 +1039,31 @@ onUnmounted(() => {
                   <button
                     v-if="quickAction(i, card.s.key)"
                     class="quick-btn nowrap"
-                    :title="quickAction(i, card.s.key)!.title"
-                    :disabled="!!quickStarting"
+                    :class="{ resume: quickRun(i, quickAction(i, card.s.key)!.prompt) }"
+                    :title="
+                      quickRun(i, quickAction(i, card.s.key)!.prompt)
+                        ? `Open the ${quickAction(i, card.s.key)!.label} run from ${timeAgo(quickRun(i, quickAction(i, card.s.key)!.prompt)!.createdAt)} ago (${quickRun(i, quickAction(i, card.s.key)!.prompt)!.status})`
+                        : quickAction(i, card.s.key)!.title
+                    "
+                    :disabled="!!quickStarting && !quickRun(i, quickAction(i, card.s.key)!.prompt)"
                     @click="startQuick(i, quickAction(i, card.s.key)!.prompt)"
                   >
-                    {{ quickStarting === i.url ? "Starting…" : quickAction(i, card.s.key)!.label }}
+                    {{
+                      quickStarting === i.url
+                        ? "Starting…"
+                        : quickRun(i, quickAction(i, card.s.key)!.prompt)
+                          ? `Open ${quickAction(i, card.s.key)!.label}`
+                          : quickAction(i, card.s.key)!.label
+                    }}
                   </button>
-                  <button class="ask-btn" title="Start a Claude run on this item" @click="ask(i)">Claude</button>
+                  <button
+                    class="ask-btn"
+                    :class="{ live: openRunsFor(i.repo, i.number).length || sessionFor(i.repo, i.number) }"
+                    :title="claudeTitle(i)"
+                    @click="ask(i)"
+                  >
+                    Claude
+                  </button>
                 </div>
               </li>
             </ul>
@@ -1659,6 +1745,53 @@ ul {
 .quick-btn {
   font-size: 12.5px;
   padding: 3px 10px;
+}
+
+.quick-btn.resume {
+  border-style: dashed;
+}
+
+.ask-btn.live {
+  opacity: 1;
+  border-color: var(--accent-dim);
+}
+
+.ask-btn.live::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: var(--dot-glow);
+  vertical-align: 1px;
+}
+
+.open-runs {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.open-run {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 500;
+  color: var(--text);
+  padding: 5px 10px;
+}
+
+.open-run-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .watch-btn {

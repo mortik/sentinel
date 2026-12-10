@@ -401,6 +401,15 @@ export interface Run {
   context: string | null;
 }
 
+export interface TerminalSession {
+  targetId: string;
+  repo: string;
+  number: number | null;
+  dir: string;
+  sessionId: string;
+  startedAt: string;
+}
+
 export interface RunEvent {
   runId: string;
   seq: number;
@@ -462,6 +471,7 @@ export const api = {
   allowAndContinue: (id: string, rules: string[]) => invoke<Run>("allow_and_continue", { id, rules }),
   stopRun: (id: string) => invoke<boolean>("stop_run", { id }),
   openTerminal: (id: string) => invoke<void>("open_terminal", { id }),
+  terminalSessions: (targetId: string) => invoke<TerminalSession[]>("terminal_sessions", { targetId }),
   startTerminal: (targetId: string, repo: string, number: number | null, prompt: string) =>
     invoke<string>("start_terminal", { targetId, repo, number, prompt }),
   removeWorktree: (id: string) => invoke<void>("remove_worktree", { id }),

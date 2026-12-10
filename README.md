@@ -57,6 +57,8 @@ Follow-ups resume the same Claude session in the same worktree and continue the 
 
 **Start in terminal** in the *Claude* / *Ask Claude…* dialog skips the headless run: it sets up a worktree the same way and opens an interactive `claude` there with your prompt (or none). Nothing is recorded under Runs, and the worktree stays until you remove it.
 
+**Picking up where you left off.** A quick action (*Review*, *Fix CI*, *Address review*, *Check bump*) on an item that already has that run, still running or with its worktree in place, reads *Open Review* and opens the run instead of starting another. The *Claude* button gets a dot when the item has open runs or a terminal session, and its dialog lists the open runs. *Start in terminal* remembers the session it starts per item: the next start on the same item reopens that conversation in the same worktree (*Reopen in …*), sending what you typed as the next message. A session is forgotten once its worktree is gone.
+
 **Open in terminal** continues a run's session interactively (`claude --resume`) in its worktree, with the sector's Claude account and model, so Claude asks for permissions as usual. It opens the system terminal (Terminal.app, `x-terminal-emulator`, `cmd`), an Orca tab, Warp (through a launch configuration Sentinel rewrites, `sentinel.yaml`), or a custom command with `{dir}`, `{command}` and `{title}` (Settings → General). The buttons name the terminal they open, e.g. *Open in Warp* or *Start in Ghostty*.
 
 ### Header image

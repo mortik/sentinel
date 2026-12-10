@@ -16,12 +16,14 @@ pub fn quote(s: &str) -> String {
 
 /// The interactive `claude` for a run: it resumes the run's session, if any,
 /// with the same config directory (sessions are stored there) and model, and
-/// starts on `prompt` when given.
+/// starts on `prompt` when given. `new_session` fixes the id of a fresh
+/// session so it can be resumed later.
 pub fn claude_command(
     claude_bin: &str,
     target: &Target,
     run: &Run,
     prompt: Option<&str>,
+    new_session: Option<&str>,
 ) -> String {
     let mut parts = Vec::new();
     if let Some(dir) = target.claude_dir() {
@@ -34,6 +36,9 @@ pub fn claude_command(
     parts.push(quote(claude_bin));
     if let Some(sid) = &run.session_id {
         parts.push("--resume".into());
+        parts.push(quote(sid));
+    } else if let Some(sid) = new_session {
+        parts.push("--session-id".into());
         parts.push(quote(sid));
     }
     if let Some(model) = target.model.as_deref().filter(|m| !m.is_empty()) {
@@ -205,7 +210,7 @@ mod tests {
         );
         run.session_id = Some("abc".into());
         assert_eq!(
-            claude_command("claude", &target, &run, None),
+            claude_command("claude", &target, &run, None, None),
             "CLAUDE_CONFIG_DIR='/tmp/claude-work' 'claude' --resume 'abc' --model 'opus'"
         );
         assert_eq!(title(&run), "app#7");

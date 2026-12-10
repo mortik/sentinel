@@ -10,6 +10,7 @@ mod local;
 mod poller;
 mod runner;
 mod scheduler;
+mod sessions;
 mod state;
 mod telegram;
 mod terminal;
@@ -511,13 +512,23 @@ async fn open_terminal(state: State<'_, Shared>, id: String) -> CmdResult<()> {
         .filter(|d| d.exists())
         .ok_or("the run's worktree is gone")?;
     let cfg = state.config();
-    let command = terminal::claude_command(&cfg.claude_bin, &target, &run, None);
+    let command = terminal::claude_command(&cfg.claude_bin, &target, &run, None, None);
     terminal::open(&cfg.terminal, &dir, &command, &terminal::title(&run))
         .await
         .map_err(|e| format!("{e:#}"))
 }
 
-/// Starts a conversation straight in a terminal, in a fresh worktree.
+/// The sector's remembered terminal sessions whose worktree still exists.
+#[tauri::command]
+fn terminal_sessions(
+    state: State<'_, Shared>,
+    target_id: String,
+) -> Vec<sessions::TerminalSession> {
+    sessions::list(state.inner(), &target_id)
+}
+
+/// Starts a conversation straight in a terminal, in a fresh worktree, or
+/// reopens the one already started on the same item.
 #[tauri::command]
 async fn start_terminal(
     state: State<'_, Shared>,
@@ -655,6 +666,7 @@ pub fn run() {
             header_image,
             pick_image,
             pick_folder,
+            terminal_sessions,
             google_connect,
             google_disconnect,
             google_calendars,
