@@ -672,6 +672,11 @@ pub async fn open_in_terminal(
             session.session_id = latest;
         }
         crate::sessions::remember(state, session.clone())?;
+        let dir = PathBuf::from(&session.dir);
+        // Nothing new to say: show the terminal it is already open in, if any.
+        if prompt.trim().is_empty() && crate::terminal::show_existing(&cfg.terminal, &dir).await {
+            return Ok(dir);
+        }
         let command = if crate::sessions::has_transcript(target.claude_dir(), &session.session_id) {
             run.session_id = Some(session.session_id.clone());
             let next = Some(prompt.trim()).filter(|p| !p.is_empty());
@@ -685,7 +690,6 @@ pub async fn open_in_terminal(
                 Some(&session.session_id),
             )
         };
-        let dir = PathBuf::from(&session.dir);
         crate::terminal::open(&cfg.terminal, &dir, &command, &crate::terminal::title(&run)).await?;
         return Ok(dir);
     }

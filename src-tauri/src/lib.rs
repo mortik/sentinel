@@ -531,6 +531,9 @@ async fn open_terminal(state: State<'_, Shared>, id: String) -> CmdResult<()> {
         .filter(|d| d.exists())
         .ok_or("the run's worktree is gone")?;
     let cfg = state.config();
+    if terminal::show_existing(&cfg.terminal, &dir).await {
+        return Ok(());
+    }
     let command = terminal::claude_command(&cfg.claude_bin, &target, &run, None, None);
     terminal::open(&cfg.terminal, &dir, &command, &terminal::title(&run))
         .await

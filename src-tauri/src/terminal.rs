@@ -87,11 +87,71 @@ pub async fn open(template: &str, dir: &Path, command: &str, title: &str) -> Res
             err.trim()
         );
     }
+    bring_to_front(template).await;
     Ok(())
 }
 
 /// The terminal setting that means Warp rather than a command template.
 pub const WARP: &str = "warp";
+
+fn is_orca(template: &str) -> bool {
+    template.trim_start().starts_with("orca ")
+}
+
+/// The live Orca terminal in `dir` that printed most recently, from
+/// `orca terminal list --json`.
+fn orca_terminal_in(list: &serde_json::Value, dir: &Path) -> Option<String> {
+    list.pointer("/result/terminals")?
+        .as_array()?
+        .iter()
+        .filter(|t| t["connected"].as_bool() == Some(true))
+        .filter(|t| t["worktreePath"].as_str().map(Path::new) == Some(dir))
+        .max_by_key(|t| t["lastOutputAt"].as_i64().unwrap_or(0))
+        .and_then(|t| t["handle"].as_str())
+        .map(str::to_string)
+}
+
+/// Shows the terminal already open in `dir` instead of opening another, where
+/// the configured terminal can tell (Orca). Returns whether it did.
+pub async fn show_existing(template: &str, dir: &Path) -> bool {
+    if !is_orca(template) {
+        return false;
+    }
+    let list = format!(
+        "orca terminal list --worktree {} --json",
+        quote(&format!("path:{}", dir.to_string_lossy()))
+    );
+    let Ok(out) = shell(&list).output().await else {
+        return false;
+    };
+    let Some(handle) = serde_json::from_slice(&out.stdout)
+        .ok()
+        .and_then(|v: serde_json::Value| orca_terminal_in(&v, dir))
+    else {
+        return false;
+    };
+    let switched = shell(&format!(
+        "orca terminal switch --terminal {}",
+        quote(&handle)
+    ))
+    .output()
+    .await
+    .is_ok_and(|o| o.status.success());
+    if switched {
+        bring_to_front(template).await;
+    }
+    switched
+}
+
+/// Orca opens and switches tabs without coming forward itself.
+async fn bring_to_front(template: &str) {
+    #[cfg(target_os = "macos")]
+    if is_orca(template) {
+        let _ = Command::new("open").args(["-a", "Orca"]).output().await;
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = template;
+}
 
 const WARP_CONFIG: &str = "sentinel.yaml";
 
@@ -214,6 +274,21 @@ mod tests {
             "CLAUDE_CONFIG_DIR='/tmp/claude-work' 'claude' --resume 'abc' --model 'opus'"
         );
         assert_eq!(title(&run), "app#7");
+    }
+
+    #[test]
+    fn picks_the_live_orca_terminal_of_a_worktree() {
+        let list = serde_json::json!({ "result": { "terminals": [
+            { "handle": "old", "connected": true, "worktreePath": "/r/wt", "lastOutputAt": 1 },
+            { "handle": "gone", "connected": false, "worktreePath": "/r/wt", "lastOutputAt": 9 },
+            { "handle": "other", "connected": true, "worktreePath": "/r/other", "lastOutputAt": 9 },
+            { "handle": "new", "connected": true, "worktreePath": "/r/wt", "lastOutputAt": 5 }
+        ] } });
+        assert_eq!(
+            orca_terminal_in(&list, Path::new("/r/wt")).as_deref(),
+            Some("new")
+        );
+        assert_eq!(orca_terminal_in(&list, Path::new("/r/none")), None);
     }
 
     #[test]
