@@ -92,7 +92,7 @@ onMounted(load);
           <template v-if="r.latestRelease">
             <button class="tag-btn" title="Open the release" @click="openUrl(r.latestRelease.url)">{{ r.latestRelease.tag }}</button>
             <span v-if="r.latestRelease.prerelease" class="badge warn">pre-release</span>
-            <span v-if="r.latestRelease.publishedAt" class="mono muted">T-{{ timeAgo(r.latestRelease.publishedAt) }}</span>
+            <span v-if="r.latestRelease.publishedAt" class="mono muted">{{ timeAgo(r.latestRelease.publishedAt) }} ago</span>
             <span v-if="r.unreleasedCommits" class="badge info">{{ r.unreleasedCommits }} unreleased</span>
             <span v-else-if="r.unreleasedCommits === 0" class="badge ok">up to date</span>
           </template>
@@ -127,7 +127,7 @@ onMounted(load);
             <span class="env-name">{{ e.environment }}</span>
             <span class="badge" :class="deployClass(e.state)">{{ (e.state ?? "unknown").toLowerCase().replace("_", " ") }}</span>
             <span class="mono muted">{{ e.refName ?? e.sha.slice(0, 7) }}</span>
-            <span class="mono muted">T-{{ timeAgo(e.createdAt) }}</span>
+            <span class="mono muted">{{ timeAgo(e.createdAt) }} ago</span>
             <span v-if="e.creator" class="muted">{{ e.creator }}</span>
             <span class="spacer" />
             <button v-if="e.environmentUrl" class="mini" @click="openUrl(e.environmentUrl)">Open</button>
@@ -142,7 +142,7 @@ onMounted(load);
             <span class="run-name">{{ w.name }}</span>
             <span v-if="w.branch" class="mono muted">{{ w.branch }}</span>
             <span class="spacer" />
-            <span class="mono muted">T-{{ timeAgo(w.createdAt) }}</span>
+            <span class="mono muted">{{ timeAgo(w.createdAt) }} ago</span>
           </div>
         </div>
       </section>

@@ -654,7 +654,7 @@ onUnmounted(() => {
               </span>
               <span class="spacer" />
               <span v-if="overview?.errors?.deploy" class="muted small hint">
-                deploy {{ overview.errors.deploy.shortRevision }} · T-{{ timeAgo(overview.errors.deploy.deployedAt) }}
+                deploy {{ overview.errors.deploy.shortRevision }} · deployed {{ timeAgo(overview.errors.deploy.deployedAt) }} ago
               </span>
               <span v-else-if="overview?.errors && target.appsignalScope !== 'open'" class="muted small hint">
                 no deploys reported to AppSignal
@@ -688,7 +688,7 @@ onUnmounted(() => {
                     <span class="mono">#{{ e.number }}</span> ·
                     <template v-if="overview.errors?.deploy">{{ e.inDeploy }}× this deploy · {{ e.total }} total</template>
                     <template v-else>
-                      {{ e.total }}×<template v-if="e.lastOccurredAt"> · last T-{{ timeAgo(e.lastOccurredAt) }}</template>
+                      {{ e.total }}×<template v-if="e.lastOccurredAt"> · last {{ timeAgo(e.lastOccurredAt) }} ago</template>
                     </template>
                     <template v-if="e.action"> · {{ e.action }}</template>
                     <span v-if="e.new" class="badge bad">new</span>
@@ -790,7 +790,7 @@ onUnmounted(() => {
                 <div v-for="b in r.unpushed" :key="b.name" class="sub-row static" :title="`${b.unpushed} commit(s) on no remote`">
                   <span class="mono sub-title">{{ b.name }}</span>
                   <span class="badge warn">{{ b.unpushed }} unpushed</span>
-                  <span class="mono muted small">T-{{ timeAgo(b.committedAt) }}</span>
+                  <span class="mono muted small">{{ timeAgo(b.committedAt) }} ago</span>
                 </div>
               </li>
             </ul>
@@ -892,7 +892,7 @@ onUnmounted(() => {
                     <span class="badge" :class="runStatusClass(r.status)">{{ r.status }}</span>
                     <span v-if="runBlocked(r)" class="badge warn">needs approval</span>
                     <span v-if="r.number" class="mono">#{{ r.number }}</span>
-                    <span class="mono">T-{{ timeAgo(r.createdAt) }}</span>
+                    <span class="mono">{{ timeAgo(r.createdAt) }} ago</span>
                     <span v-if="r.costUsd" class="mono">${{ r.costUsd.toFixed(2) }}</span>
                   </div>
                 </div>
@@ -925,7 +925,7 @@ onUnmounted(() => {
                     {{ i.title }}
                   </div>
                   <div class="meta muted">
-                    <span class="mono" :title="`${i.repo}#${i.number}`">#{{ i.number }}</span> · {{ i.author }} · <span class="mono">T-{{ timeAgo(i.updatedAt) }}</span>
+                    <span class="mono" :title="`${i.repo}#${i.number}`">#{{ i.number }}</span> · {{ i.author }} · <span class="mono">{{ timeAgo(i.updatedAt) }} ago</span>
                     <template v-if="card.s.key === 'nextRelease'">
                       <span v-if="nextRelease.shipped.has(i.url)" class="badge ok">shipped</span>
                       <span v-else class="badge info">PR open</span>
@@ -991,7 +991,7 @@ onUnmounted(() => {
               >
                 <span class="badge" :class="MERGED[m.status].cls" :title="MERGED[m.status].title">{{ MERGED[m.status].text }}</span>
                 <span class="merged-title">{{ m.title }}</span>
-                <span class="mono muted nowrap">{{ m.repo }}#{{ m.number }} · T-{{ timeAgo(m.mergedAt) }}</span>
+                <span class="mono muted nowrap">{{ m.repo }}#{{ m.number }} · {{ timeAgo(m.mergedAt) }} ago</span>
               </div>
             </div>
           </section>

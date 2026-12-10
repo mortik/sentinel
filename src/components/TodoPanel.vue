@@ -159,7 +159,7 @@ onUnmounted(() => unlisten?.());
             <span>{{ t.text }}</span>
             <span v-if="t.notes" class="has-notes" title="Has notes">≡</span>
             <span v-if="!scoped && sectorName(t.targetId)" class="badge">{{ sectorName(t.targetId) }}</span>
-            <span class="age mono">T-{{ timeAgo(t.done ? (t.doneAt ?? t.createdAt) : t.createdAt) }}</span>
+            <span class="age mono">{{ timeAgo(t.done ? (t.doneAt ?? t.createdAt) : t.createdAt) }} ago</span>
           </div>
           <div class="actions">
             <button v-if="t.link" title="Open link" @click="openUrl(t.link)">Link</button>

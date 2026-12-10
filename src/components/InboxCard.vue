@@ -61,7 +61,7 @@ onUnmounted(() => unlisten?.());
           <div v-if="detail(i)" class="muted detail" :title="i.body">{{ detail(i) }}</div>
           <div class="meta muted">
             <template v-if="i.author">{{ i.author }} · </template>
-            <span class="mono">T-{{ timeAgo(i.createdAt) }}</span>
+            <span class="mono">{{ timeAgo(i.createdAt) }} ago</span>
             <span v-if="i.sourceState" class="badge" :class="i.sourceDone ? 'ok' : 'info'">{{
               i.sourceState.toLowerCase().replace(/_/g, " ")
             }}</span>

@@ -142,7 +142,7 @@ onMounted(load);
           <span class="pr-title" role="link" tabindex="0" :title="pr.title" @click="openUrl(pr.url)" @keydown.enter="openUrl(pr.url)">
             {{ pr.title }}
           </span>
-          <span class="mono muted">T-{{ timeAgo(pr.createdAt) }}</span>
+          <span class="mono muted">{{ timeAgo(pr.createdAt) }} ago</span>
           <button
             v-if="canWatchGreen(pr)"
             class="mini watch"

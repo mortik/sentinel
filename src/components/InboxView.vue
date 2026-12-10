@@ -186,7 +186,7 @@ onUnmounted(() => unlisten.forEach((u) => u()));
           <div class="meta">
             <span class="src">{{ label(i) }}<template v-if="i.channel"> · {{ i.channel }}</template></span>
             <span v-if="i.author" class="author">{{ i.author }}</span>
-            <span class="mono muted">T-{{ timeAgo(i.createdAt) }}</span>
+            <span class="mono muted">{{ timeAgo(i.createdAt) }} ago</span>
             <span v-if="i.title === 'Mention'" class="badge info">mention</span>
             <span v-if="i.sourceState" class="badge" :class="i.sourceDone ? 'ok' : 'info'" title="Status at the source">{{
               i.sourceState.toLowerCase().replace(/_/g, " ")
