@@ -664,7 +664,14 @@ pub async fn open_in_terminal(
         Some(initial_prompt(repo, number, prompt.trim()))
     };
 
-    if let Some(session) = crate::sessions::find(state, &target.id, repo, number) {
+    if let Some(mut session) = crate::sessions::find(state, &target.id, repo, number).await {
+        // The newest conversation in the worktree, in case it was cleared or restarted there.
+        if let Some((latest, _)) =
+            crate::sessions::latest_transcript(target.claude_dir(), &session.dir)
+        {
+            session.session_id = latest;
+        }
+        crate::sessions::remember(state, session.clone())?;
         let command = if crate::sessions::has_transcript(target.claude_dir(), &session.session_id) {
             run.session_id = Some(session.session_id.clone());
             let next = Some(prompt.trim()).filter(|p| !p.is_empty());

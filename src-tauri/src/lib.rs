@@ -537,13 +537,14 @@ async fn open_terminal(state: State<'_, Shared>, id: String) -> CmdResult<()> {
         .map_err(|e| format!("{e:#}"))
 }
 
-/// The sector's remembered terminal sessions whose worktree still exists.
+/// The sector's terminal sessions: remembered ones whose worktree still exists,
+/// and ones found in its checkouts' worktrees.
 #[tauri::command]
-fn terminal_sessions(
+async fn terminal_sessions(
     state: State<'_, Shared>,
     target_id: String,
-) -> Vec<sessions::TerminalSession> {
-    sessions::list(state.inner(), &target_id)
+) -> CmdResult<Vec<sessions::TerminalSession>> {
+    Ok(sessions::list(state.inner(), &target_id).await)
 }
 
 /// Starts a conversation straight in a terminal, in a fresh worktree, or
