@@ -500,6 +500,8 @@ async function save() {
         <button class="primary" :disabled="saving" @click="save">{{ saving ? "Saving…" : "Save" }}</button>
       </header>
 
+      <Transition name="view" mode="out-in">
+      <div :key="`${page}:${sectorTab}`" class="page-body">
     <section v-if="page === 'theme'" class="card panel">
       <h2>Theme</h2>
       <div class="themes" role="radiogroup" aria-label="Theme">
@@ -1239,6 +1241,8 @@ async function save() {
     </section>
     </template>
     </template>
+      </div>
+      </Transition>
     </div>
   </div>
 </template>
@@ -1338,6 +1342,12 @@ async function save() {
   flex-direction: column;
   gap: 16px;
   max-width: 920px;
+}
+
+.page-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
 }
 
 .top {

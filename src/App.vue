@@ -52,6 +52,16 @@ const currentTarget = computed(() =>
   view.value.kind === "target" ? config.value?.targets.find((t) => t.id === (view.value as { id: string }).id) : undefined,
 );
 
+const transition = ref("view");
+watch(view, (next, prev) => {
+  if (next.kind === "target" && prev?.kind === "target") {
+    const ids = config.value?.targets.map((t) => t.id) ?? [];
+    transition.value = ids.indexOf(next.id) >= ids.indexOf(prev.id) ? "sector-next" : "sector-prev";
+  } else {
+    transition.value = "view";
+  }
+});
+
 const lastTargetId = ref<string | null>(null);
 watch(currentTarget, (t) => t && (lastTargetId.value = t.id));
 
@@ -201,42 +211,44 @@ onUnmounted(() => unlisten.forEach((u) => u()));
         {{ rejectedInputs.join(", ") }} {{ rejectedInputs.length > 1 ? "were" : "was" }} rejected and paused:
         <a href="#" @click.prevent="view = { kind: 'settings' }">fix in Settings</a>
       </div>
-      <OverviewView
-        v-if="view.kind === 'target' && currentTarget"
-        :key="currentTarget.id"
-        :target="currentTarget"
-        :config="config!"
-        :runs="runs"
-        @run-started="openRun"
-        @open-settings="(start) => (view = { kind: 'settings', start })"
-        @open-run="(id) => { selectedRunId = id; view = { kind: 'runs' }; }"
-        @select-target="(id) => (view = { kind: 'target', id })"
-      />
-      <div v-else-if="view.kind === 'todos' && config" class="todos-page">
-        <header>
-          <div class="hud-label">Comms // local only</div>
-          <h1><span class="glyph">◈</span>Todos</h1>
-          <span class="hud-label">Things too small for an issue. Promote one when it grows.</span>
-        </header>
-        <TodoPanel :config="config" @run-started="openRun" />
-      </div>
-      <ReleasesView v-else-if="view.kind === 'releases' && config" :config="config" />
-      <DependabotView v-else-if="view.kind === 'dependabot' && config" :config="config" @run-started="openRun" />
-      <InboxView v-else-if="view.kind === 'inbox' && config" :config="config" @run-started="openRun" />
-      <RunsView
-        v-else-if="view.kind === 'runs' && config"
-        v-model:selected="selectedRunId"
-        :runs="runs"
-        :config="config"
-      />
-      <SchedulesView
-        v-else-if="view.kind === 'schedules' && config"
-        :config="config"
-        @saved="onSaved"
-        @run-started="openRun"
-        @open-run="(id) => { selectedRunId = id; view = { kind: 'runs' }; }"
-      />
-      <SettingsView v-else-if="view.kind === 'settings' && config" :config="config" :start="view.start" @saved="onSaved" />
+      <Transition :name="transition" mode="out-in">
+        <OverviewView
+          v-if="view.kind === 'target' && currentTarget"
+          :key="currentTarget.id"
+          :target="currentTarget"
+          :config="config!"
+          :runs="runs"
+          @run-started="openRun"
+          @open-settings="(start) => (view = { kind: 'settings', start })"
+          @open-run="(id) => { selectedRunId = id; view = { kind: 'runs' }; }"
+          @select-target="(id) => (view = { kind: 'target', id })"
+        />
+        <div v-else-if="view.kind === 'todos' && config" class="todos-page">
+          <header>
+            <div class="hud-label">Comms // local only</div>
+            <h1><span class="glyph">◈</span>Todos</h1>
+            <span class="hud-label">Things too small for an issue. Promote one when it grows.</span>
+          </header>
+          <TodoPanel :config="config" @run-started="openRun" />
+        </div>
+        <ReleasesView v-else-if="view.kind === 'releases' && config" :config="config" />
+        <DependabotView v-else-if="view.kind === 'dependabot' && config" :config="config" @run-started="openRun" />
+        <InboxView v-else-if="view.kind === 'inbox' && config" :config="config" @run-started="openRun" />
+        <RunsView
+          v-else-if="view.kind === 'runs' && config"
+          v-model:selected="selectedRunId"
+          :runs="runs"
+          :config="config"
+        />
+        <SchedulesView
+          v-else-if="view.kind === 'schedules' && config"
+          :config="config"
+          @saved="onSaved"
+          @run-started="openRun"
+          @open-run="(id) => { selectedRunId = id; view = { kind: 'runs' }; }"
+        />
+        <SettingsView v-else-if="view.kind === 'settings' && config" :config="config" :start="view.start" @saved="onSaved" />
+      </Transition>
     </main>
   </div>
 </template>

@@ -1050,6 +1050,34 @@ onUnmounted(() => {
   align-items: flex-end;
 }
 
+.hero > * {
+  position: relative;
+  z-index: 1;
+}
+
+.hero::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 35%, rgb(160 230 255 / 16%) 48%, rgb(255 255 255 / 22%) 50%, transparent 62%);
+  transform: translateX(-100%);
+  animation: hero-sweep 0.9s 0.1s cubic-bezier(0.3, 0.6, 0.2, 1);
+  pointer-events: none;
+}
+
+@keyframes tab-pop {
+  from {
+    transform: scale(0.85);
+    box-shadow: 0 0 0 rgb(111 232 255 / 0%);
+  }
+}
+
+@keyframes hero-sweep {
+  to {
+    transform: translateX(100%);
+  }
+}
+
 .sector-tabs {
   display: flex;
   flex-wrap: wrap;
@@ -1077,6 +1105,7 @@ onUnmounted(() => {
 }
 
 .hero .sector-tabs button.on {
+  animation: tab-pop 0.32s cubic-bezier(0.3, 1.6, 0.5, 1);
   color: #04101c;
   text-shadow: none;
   border-color: #6fe8ff;
