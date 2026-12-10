@@ -44,9 +44,11 @@ const localRepos = cached<LocalRepo[]>(() => `local:${props.target.id}`, []);
 const heroImage = ref<string | null>(null);
 const heroStyle = computed(() => (heroImage.value ? { "--hero-image": `url("${heroImage.value}")` } : {}));
 watch(
-  () => props.config.headerImage,
+  () => [props.target.id, props.target.headerImage, props.config.headerImage],
   async () => {
-    heroImage.value = await api.headerImage().catch(() => null);
+    const id = props.target.id;
+    const image = await api.headerImage(id).catch(() => null);
+    if (id === props.target.id) heroImage.value = image;
   },
   { immediate: true },
 );

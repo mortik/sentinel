@@ -25,6 +25,7 @@ export interface Target {
   appsignalInputId: string | null;
   inboxInputIds: string[];
   appsignalScope: "deploy" | "open";
+  headerImage: string;
 }
 
 export interface Checkout {
@@ -425,7 +426,7 @@ export const api = {
   getOverview: (targetId: string) => invoke<Overview>("get_overview", { targetId }),
   calendarToday: () => invoke<CalendarEvent[]>("calendar_today"),
   pickImage: () => invoke<string | null>("pick_image"),
-  headerImage: () => invoke<string | null>("header_image"),
+  headerImage: (targetId: string) => invoke<string | null>("header_image", { targetId }),
   googleStatus: () => invoke<string | null>("google_status"),
   googleConnect: (clientId: string, clientSecret: string) => invoke<string>("google_connect", { clientId, clientSecret }),
   googleDisconnect: () => invoke<void>("google_disconnect"),
@@ -498,6 +499,7 @@ export function newTarget(): Target {
     appsignalInputId: null,
     inboxInputIds: [],
     appsignalScope: "deploy",
+    headerImage: "",
   };
 }
 

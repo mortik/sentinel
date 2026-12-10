@@ -89,11 +89,16 @@ async fn calendar_today(state: State<'_, Shared>) -> CmdResult<Vec<calendar::Eve
     calendar::today(&http, &cfg.calendar_url).await.map_err(err)
 }
 
-/// The header picture as a data URL, so it can come from anywhere on disk.
+/// A sector's header picture as a data URL, so it can come from anywhere on
+/// disk. Falls back to the global picture when the sector has none.
 #[tauri::command]
-fn header_image(state: State<'_, Shared>) -> CmdResult<Option<String>> {
+fn header_image(state: State<'_, Shared>, target_id: Option<String>) -> CmdResult<Option<String>> {
     use base64::Engine;
-    let path = state.config().header_image.trim().to_string();
+    let cfg = state.config();
+    let own = target_id
+        .and_then(|id| cfg.targets.iter().find(|t| t.id == id).map(|t| t.header_image.trim().to_string()))
+        .unwrap_or_default();
+    let path = if own.is_empty() { cfg.header_image.trim().to_string() } else { own };
     if path.is_empty() {
         return Ok(None);
     }

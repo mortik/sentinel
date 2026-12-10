@@ -25,7 +25,7 @@ pub struct Config {
     pub google_client_secret: String,
     /// Calendars the Today card reads; empty = your primary calendar.
     pub google_calendars: Vec<String>,
-    /// Local picture for the dashboard header; empty = the built-in one.
+    /// Local picture for sector headers without their own; empty = the built-in one.
     pub header_image: String,
     pub targets: Vec<Target>,
     pub inputs: Vec<Input>,
@@ -345,6 +345,8 @@ pub struct Target {
     pub appsignal_scope: ErrorScope,
     /// Inputs whose open items get a card on this sector's dashboard.
     pub inbox_input_ids: Vec<String>,
+    /// Local picture for this sector's dashboard header; empty = the global one.
+    pub header_image: String,
 }
 
 /// Which AppSignal errors a sector's dashboard shows. `Deploy` needs the app
@@ -447,6 +449,7 @@ impl Default for Target {
             appsignal_input_id: None,
             appsignal_scope: ErrorScope::Deploy,
             inbox_input_ids: Vec::new(),
+            header_image: String::new(),
         }
     }
 }

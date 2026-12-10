@@ -59,7 +59,7 @@ Follow-ups resume the same Claude session in the same worktree and continue the 
 
 ### Header image
 
-Settings → Theme → *Dashboard header image* takes the path of a picture on your Mac, for example a game screenshot or wallpaper, and shows it behind the sector dashboard's title instead of the built-in starfield. The picture stays on your machine; nothing is added to the repository.
+Each sector can show its own picture behind its dashboard's title, for example a game screenshot or wallpaper: set *Header image* in the sector's settings. Sectors without one use the global *Dashboard header image* under Settings → Theme, and without that the built-in space scene. The pictures stay on your machine; nothing is added to the repository.
 
 ### Google Calendar
 

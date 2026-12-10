@@ -75,9 +75,9 @@ function toggleGoogleCalendar(id: string) {
 
 onMounted(loadGoogle);
 
-async function pickHeaderImage() {
+async function pickHeaderImage(into: { headerImage: string }) {
   const path = await api.pickImage();
-  if (path) draft.headerImage = path;
+  if (path) into.headerImage = path;
 }
 const saving = ref(false);
 const message = ref<{ ok: boolean; text: string } | null>(null);
@@ -386,13 +386,14 @@ async function save() {
         Dashboard header image
         <div class="row">
           <input v-model="draft.headerImage" placeholder="~/Pictures/header.jpg" />
-          <button @click="pickHeaderImage">Choose…</button>
+          <button @click="pickHeaderImage(draft)">Choose…</button>
           <button v-if="draft.headerImage" @click="draft.headerImage = ''">Clear</button>
         </div>
       </label>
       <p class="muted small">
-        A picture on this Mac (JPEG, PNG, WebP, …) shown behind the sector dashboard's title, such as a game screenshot or
-        wallpaper. Wide images work best. Leave empty for the built-in starfield. Save to apply.
+        A picture on this Mac (JPEG, PNG, WebP, …) shown behind a sector dashboard's title, such as a game screenshot or
+        wallpaper, for every sector without its own. Wide images work best. Leave empty for the built-in space scene. Save to
+        apply.
       </p>
     </section>
 
@@ -813,6 +814,15 @@ async function save() {
           <input v-model="t.label" :placeholder="t.scope || 'Display name'" />
         </label>
       </div>
+
+      <label>
+        Header image
+        <div class="row">
+          <input v-model="t.headerImage" placeholder="empty = the image under Theme, else the built-in one" />
+          <button @click="pickHeaderImage(t)">Choose…</button>
+          <button v-if="t.headerImage" @click="t.headerImage = ''">Clear</button>
+        </div>
+      </label>
 
       <template v-if="t.scope && !t.scope.includes('/')">
         <h3>Repositories</h3>
