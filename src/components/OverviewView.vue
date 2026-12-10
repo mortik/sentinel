@@ -27,10 +27,11 @@ import {
 } from "../api";
 import TodoPanel from "./TodoPanel.vue";
 import InboxCard from "./InboxCard.vue";
+import StatsView from "./StatsView.vue";
 import { canWatchGreen, toggleWatchGreen, watchedGreen } from "../greenWatch";
 
-const props = defineProps<{ target: Target; config: Config; runs: Run[] }>();
-const emit = defineEmits<{ "run-started": [run: Run]; "open-settings": [start?: string]; "open-run": [id: string]; "select-target": [id: string] }>();
+const props = defineProps<{ target: Target; config: Config; runs: Run[]; mode: "dashboard" | "stats" }>();
+const emit = defineEmits<{ "run-started": [run: Run]; "open-settings": [start?: string]; "open-run": [id: string]; "select-target": [id: string]; "update:mode": [mode: "dashboard" | "stats"] }>();
 
 // A sector not yet linked to AppSignal still gets the card, pointing at the
 // setting, as soon as there is an AppSignal input to link.
@@ -656,6 +657,7 @@ onUnmounted(() => {
 <template>
   <div class="page">
     <header class="head hero" :style="heroStyle">
+      <div class="row hero-top">
       <nav v-if="config.targets.length > 1" class="sector-tabs" aria-label="Sectors">
         <button
           v-for="(t, ti) in config.targets"
@@ -668,6 +670,16 @@ onUnmounted(() => {
           {{ t.label || t.scope || "Untitled" }}
         </button>
       </nav>
+      <span class="spacer" />
+      <div class="mode-switch" role="tablist" aria-label="View">
+        <button role="tab" :aria-selected="mode === 'dashboard'" :class="{ on: mode === 'dashboard' }" @click="emit('update:mode', 'dashboard')">
+          Dashboard
+        </button>
+        <button role="tab" :aria-selected="mode === 'stats'" :class="{ on: mode === 'stats' }" @click="emit('update:mode', 'stats')">
+          Stats
+        </button>
+      </div>
+      </div>
       <div class="row hero-main">
         <div>
           <div class="hud-label">Sector // {{ target.scope.includes("/") ? "repository" : "organization" }}</div>
@@ -675,11 +687,15 @@ onUnmounted(() => {
           <span class="hud-label">{{ target.scope }}<template v-if="target.repos?.length"> · {{ target.repos.length }} selected repo{{ target.repos.length === 1 ? "" : "s" }}</template><template v-if="overview"> · synced {{ timeAgo(overview.fetchedAt) }} ago</template></span>
         </div>
         <span class="spacer" />
-        <button @click="ask(null)">Ask Claude…</button>
-        <button :disabled="loading" @click="load">{{ loading ? "Loading…" : "Refresh" }}</button>
+        <template v-if="mode === 'dashboard'">
+          <button @click="ask(null)">Ask Claude…</button>
+          <button :disabled="loading" @click="load">{{ loading ? "Loading…" : "Refresh" }}</button>
+        </template>
       </div>
     </header>
 
+    <StatsView v-if="mode === 'stats'" :target="target" />
+    <template v-else>
     <div v-if="asking" class="ask panel">
       <div class="row">
         <strong v-if="asking.item">{{ asking.item.repo }}#{{ asking.item.number }} — {{ asking.item.title }}</strong>
@@ -1137,6 +1153,7 @@ onUnmounted(() => {
         </div>
       </div>
     </div>
+    </template>
   </div>
 </template>
 
@@ -1205,6 +1222,39 @@ onUnmounted(() => {
   to {
     transform: translateX(100%);
   }
+}
+
+.hero-top {
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.mode-switch {
+  display: inline-flex;
+  flex: none;
+  border: 1px solid rgb(160 210 255 / 30%);
+  border-radius: 999px;
+  background: rgb(4 8 20 / 78%);
+  backdrop-filter: blur(8px);
+  padding: 2px;
+}
+
+.hero .mode-switch button {
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: #e6f1ff;
+  padding: 3px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 70%);
+}
+
+.hero .mode-switch button.on {
+  color: #04101c;
+  text-shadow: none;
+  background: #6fe8ff;
 }
 
 .sector-tabs {

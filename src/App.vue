@@ -62,6 +62,8 @@ watch(view, (next, prev) => {
   }
 });
 
+const sectorMode = ref<"dashboard" | "stats">("dashboard");
+
 const lastTargetId = ref<string | null>(null);
 watch(currentTarget, (t) => t && (lastTargetId.value = t.id));
 
@@ -218,6 +220,7 @@ onUnmounted(() => unlisten.forEach((u) => u()));
           :target="currentTarget"
           :config="config!"
           :runs="runs"
+          v-model:mode="sectorMode"
           @run-started="openRun"
           @open-settings="(start) => (view = { kind: 'settings', start })"
           @open-run="(id) => { selectedRunId = id; view = { kind: 'runs' }; }"

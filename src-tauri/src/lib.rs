@@ -12,6 +12,7 @@ mod runner;
 mod scheduler;
 mod sessions;
 mod state;
+mod stats;
 mod telegram;
 mod terminal;
 mod watch;
@@ -66,6 +67,23 @@ async fn get_overview(state: State<'_, Shared>, target_id: String) -> CmdResult<
     state::sector_overview(state.inner(), &target)
         .await
         .map_err(err)
+}
+
+/// Your activity in a sector over the last `days`, and the `days` before.
+#[tauri::command]
+async fn sector_stats(
+    state: State<'_, Shared>,
+    target_id: String,
+    days: i64,
+) -> CmdResult<stats::Stats> {
+    let target = state.require_target(&target_id).map_err(err)?;
+    let gh = state.gh().await.map_err(err)?;
+    let login = state.viewer().await.map_err(err)?;
+    let mut out = stats::fetch(&gh, &login, &target, days.clamp(1, 365))
+        .await
+        .map_err(err)?;
+    out.runs = state.db.runs_since(&target.id, &out.since).map_err(err)?;
+    Ok(out)
 }
 
 /// Today's events: from Google Calendar once connected, else from the iCal address.
@@ -667,6 +685,7 @@ pub fn run() {
             pick_image,
             pick_folder,
             terminal_sessions,
+            sector_stats,
             google_connect,
             google_disconnect,
             google_calendars,

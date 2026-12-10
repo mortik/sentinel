@@ -337,6 +337,22 @@ impl Db {
             .optional()?)
     }
 
+    /// A sector's runs started since `since` (RFC 3339), for its stats.
+    pub fn runs_since(&self, target_id: &str, since: &str) -> Result<Vec<crate::stats::RunStat>> {
+        let conn = self.0.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT created_at, status, cost_usd FROM runs WHERE target_id = ?1 AND created_at >= ?2",
+        )?;
+        let rows = stmt.query_map(rusqlite::params![target_id, since], |row| {
+            Ok(crate::stats::RunStat {
+                created_at: row.get(0)?,
+                status: row.get(1)?,
+                cost_usd: row.get(2)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn list_runs(&self, limit: i64) -> Result<Vec<Run>> {
         let conn = self.0.lock().unwrap();
         let mut stmt = conn.prepare(&format!(

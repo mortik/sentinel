@@ -19,6 +19,15 @@ For each target (an org such as `fleetyards`, or a repo such as `fleetyards/flee
 - **Local repos** — for each configured checkout: its branch, uncommitted changes and commits ahead of or behind its upstream, local branches with commits on no remote, and branches whose remote branch is gone (usually merged). *Delete N gone branches* asks for a second click and deletes only branches that are still gone and not checked out
 - **Dependency bumps** — open Dependabot PRs, each with *Check bump* to have Claude read the changelog and say whether it is safe to merge
 
+**Stats** (the *Dashboard | Stats* switch in the sector header) shows your own activity in the sector over the last 7, 30 or 90 days, each number compared with the same span before it:
+
+- **Pull requests**: opened, merged, median time to merge, and how many are open now
+- **Reviews**: reviews given (approved, changes requested, commented), PRs reviewed, and the median time from a review request to your next review
+- **Issues & comments**: issues you opened, closed issues assigned to you (GitHub search can't tell who closed one), and your comments on issues and PRs
+- **Claude runs**: runs started in the sector, their success rate and cost, from Sentinel's own history
+
+A bar chart shows the activity per day (per week for 90 days), and a table breaks it down by repository. Reviews and comments come from items updated in the window, up to 100 each; when a search hits that cap, the page says so.
+
 A **Now** strip above the cards lists what needs you, most urgent first: runs of this sector blocked on a tool call in the last two days, new errors from this deploy, a merge of yours that broke the default branch, your PRs with failing checks, a conflict, changes requested or ready to merge, review requests, PRs to re-review, mentions and inbox cards with open items. Each entry jumps to its row (or opens the run); a group of more than three becomes one jump to its card.
 
 Switch sectors with the tabs at the top of the dashboard header, or with ⌘1–⌘9 in the order of Settings. The narrow bar on the left opens the dashboard, Releases, Dependabot, Inbox, Todos, Runs, Schedules and Settings; hover an icon for its name. Counts on the icons show unread inbox items, open todos and active runs, and the bottom icon shows the GitHub link and scans on click.

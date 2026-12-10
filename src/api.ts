@@ -401,6 +401,32 @@ export interface Run {
   context: string | null;
 }
 
+export interface StatsEvent {
+  repo: string;
+  number: number;
+  title: string;
+  url: string;
+  at: string;
+  openedAt: string | null;
+  state: string | null;
+}
+
+export interface SectorStats {
+  login: string;
+  since: string;
+  fetchedAt: string;
+  truncated: string[];
+  prsOpened: StatsEvent[];
+  prsMerged: StatsEvent[];
+  reviews: StatsEvent[];
+  responses: { repo: string; number: number; requestedAt: string; secs: number }[];
+  issuesOpened: StatsEvent[];
+  issuesClosed: StatsEvent[];
+  comments: StatsEvent[];
+  openPrs: number;
+  runs: { createdAt: string; status: string; costUsd: number | null }[];
+}
+
 export interface TerminalSession {
   targetId: string;
   repo: string;
@@ -471,6 +497,7 @@ export const api = {
   allowAndContinue: (id: string, rules: string[]) => invoke<Run>("allow_and_continue", { id, rules }),
   stopRun: (id: string) => invoke<boolean>("stop_run", { id }),
   openTerminal: (id: string) => invoke<void>("open_terminal", { id }),
+  sectorStats: (targetId: string, days: number) => invoke<SectorStats>("sector_stats", { targetId, days }),
   terminalSessions: (targetId: string) => invoke<TerminalSession[]>("terminal_sessions", { targetId }),
   startTerminal: (targetId: string, repo: string, number: number | null, prompt: string) =>
     invoke<string>("start_terminal", { targetId, repo, number, prompt }),
