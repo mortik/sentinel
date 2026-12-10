@@ -28,7 +28,7 @@ import InboxCard from "./InboxCard.vue";
 import { canWatchGreen, toggleWatchGreen, watchedGreen } from "../greenWatch";
 
 const props = defineProps<{ target: Target; config: Config; runs: Run[] }>();
-const emit = defineEmits<{ "run-started": [run: Run]; "open-settings": []; "open-run": [id: string] }>();
+const emit = defineEmits<{ "run-started": [run: Run]; "open-settings": [start?: string]; "open-run": [id: string] }>();
 
 // A sector not yet linked to AppSignal still gets the card, pointing at the
 // setting, as soon as there is an AppSignal input to link.
@@ -665,7 +665,7 @@ onUnmounted(() => {
             <div v-if="appsignalUnlinked && !overview?.errors" class="none row">
               <span class="muted">This sector is not linked to an AppSignal input yet.</span>
               <span class="spacer" />
-              <button class="nowrap" @click="emit('open-settings')">Link AppSignal</button>
+              <button class="nowrap" @click="emit('open-settings', `sector:${target.id}:dashboard`)">Link AppSignal</button>
             </div>
             <p v-else-if="overview?.errorsError" class="error view-error">{{ overview.errorsError }}</p>
             <p v-else-if="!overview?.errors?.incidents.length" class="none muted">

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref } from "vue";
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from "vue";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
@@ -25,11 +25,64 @@ import {
 } from "../api";
 import { applyTheme, themes } from "../theme";
 
-const props = defineProps<{ config: Config }>();
+const props = defineProps<{ config: Config; start?: string }>();
 const emit = defineEmits<{ saved: [config: Config] }>();
 
 const draft = reactive<Config>(JSON.parse(JSON.stringify(props.config)));
 draft.googleCalendars ??= [];
+for (const t of draft.targets) t.headerImage ??= "";
+
+const savedJson = ref(JSON.stringify(draft));
+const dirty = computed(() => JSON.stringify(draft) !== savedJson.value);
+
+const systemPages = [
+  { id: "general", label: "General" },
+  { id: "theme", label: "Theme" },
+  { id: "calendar", label: "Calendar" },
+  { id: "telegram", label: "Telegram" },
+];
+
+type SectorTab = "basics" | "dashboard" | "claude";
+const sectorTabs: { id: SectorTab; label: string }[] = [
+  { id: "basics", label: "Basics" },
+  { id: "dashboard", label: "Dashboard" },
+  { id: "claude", label: "Claude" },
+];
+
+const page = ref("general");
+const sectorTab = ref<SectorTab>("basics");
+
+function go(id: string, tab: SectorTab = "basics") {
+  page.value = id;
+  sectorTab.value = tab;
+}
+
+// `sector:<id>` or `sector:<id>:<tab>` opens that sector, any other page id that page.
+watch(
+  () => props.start,
+  (start) => {
+    if (!start) return;
+    const [kind, id, tab] = start.split(":");
+    if (kind === "sector" && id) go(`sector:${id}`, (tab as SectorTab) || "basics");
+    else go(start);
+  },
+  { immediate: true },
+);
+
+const pageTitle = computed(() => {
+  const [kind, id] = page.value.split(":");
+  if (kind === "sector") {
+    const t = draft.targets.find((t) => t.id === id);
+    return t?.label || t?.scope || "New sector";
+  }
+  if (kind === "input") {
+    const i = draft.inputs.find((i) => i.id === id);
+    return i?.label || i?.source.kind || "Input";
+  }
+  return systemPages.find((p) => p.id === page.value)?.label ?? "Settings";
+});
+
+watch(dirty, (d) => d && (message.value = null));
 
 const googleEmail = ref<string | null>(null);
 const googleBusy = ref(false);
@@ -223,7 +276,15 @@ function paramPlaceholder(name: string) {
 
 function addInput(key: string) {
   const preset = inputPresets.find((p) => p.key === key);
-  if (preset) draft.inputs.push(preset.make());
+  if (!preset) return;
+  const input = preset.make();
+  draft.inputs.push(input);
+  go(`input:${input.id}`);
+}
+
+function removeInput(index: number) {
+  draft.inputs.splice(index, 1);
+  go("general");
 }
 
 async function testInput(input: Input) {
@@ -309,10 +370,12 @@ function addTarget() {
   const t = newTarget();
   draft.targets.push(t);
   newRepo[t.id] = { repo: "", path: "" };
+  go(`sector:${t.id}`);
 }
 
 function removeTarget(t: Target) {
   draft.targets.splice(draft.targets.indexOf(t), 1);
+  go("general");
 }
 
 function repoDraft(t: Target) {
@@ -343,6 +406,7 @@ async function save() {
   try {
     const saved = await api.saveConfig(JSON.parse(JSON.stringify(draft)));
     Object.assign(draft, saved);
+    savedJson.value = JSON.stringify(draft);
     emit("saved", saved);
     message.value = { ok: true, text: "Saved." };
     checkGithub();
@@ -355,15 +419,61 @@ async function save() {
 </script>
 
 <template>
-  <div class="page">
-    <header class="row">
-      <h1>Settings</h1>
-      <span class="spacer" />
-      <span v-if="message" :class="message.ok ? 'muted' : 'error'">{{ message.text }}</span>
-      <button class="primary" :disabled="saving" @click="save">{{ saving ? "Saving…" : "Save" }}</button>
-    </header>
+  <div class="settings">
+    <aside class="side">
+      <div class="hud-label side-label">// System</div>
+      <button v-for="p in systemPages" :key="p.id" class="side-item" :class="{ on: page === p.id }" @click="go(p.id)">
+        {{ p.label }}
+      </button>
 
-    <section class="card panel">
+      <div class="hud-label side-label">// Sectors</div>
+      <button
+        v-for="t in draft.targets"
+        :key="t.id"
+        class="side-item"
+        :class="{ on: page === `sector:${t.id}` }"
+        @click="go(`sector:${t.id}`)"
+      >
+        {{ t.label || t.scope || "New sector" }}
+      </button>
+      <button class="side-add" @click="addTarget">+ Add sector</button>
+
+      <div class="hud-label side-label">// Inputs</div>
+      <button
+        v-for="input in draft.inputs"
+        :key="input.id"
+        class="side-item"
+        :class="{ on: page === `input:${input.id}`, off: !input.enabled }"
+        @click="go(`input:${input.id}`)"
+      >
+        <span class="side-text">{{ input.label || input.source.kind }}</span>
+        <span
+          v-if="input.enabled && statuses[input.id]"
+          class="side-dot"
+          :class="{ bad: !statuses[input.id].ok }"
+          :title="statuses[input.id].message"
+        />
+      </button>
+      <select
+        class="side-add"
+        value=""
+        @change="addInput(($event.target as HTMLSelectElement).value); ($event.target as HTMLSelectElement).value = ''"
+      >
+        <option value="" disabled>+ Add input…</option>
+        <option v-for="p in inputPresets" :key="p.key" :value="p.key">{{ p.label }}</option>
+      </select>
+    </aside>
+
+    <div class="page">
+      <header class="row top">
+        <h1>{{ pageTitle }}</h1>
+        <span class="spacer" />
+        <span v-if="message" :class="message.ok ? 'muted' : 'error'">{{ message.text }}</span>
+        <span v-else-if="dirty" class="muted">Unsaved changes</span>
+        <button class="primary" :disabled="saving" @click="save">{{ saving ? "Saving…" : "Save" }}</button>
+      </header>
+
+    <section v-if="page === 'theme'" class="card panel">
       <h2>Theme</h2>
       <div class="themes" role="radiogroup" aria-label="Theme">
         <button
@@ -397,7 +507,7 @@ async function save() {
       </p>
     </section>
 
-    <section class="card panel">
+    <section v-if="page === 'general'" class="card panel">
       <h2>General</h2>
       <label>
         GitHub token
@@ -470,7 +580,7 @@ async function save() {
       </p>
     </section>
 
-    <section class="card panel">
+    <section v-if="page === 'calendar'" class="card panel">
       <h2>Calendar</h2>
       <p class="muted small">
         The sector dashboard's <em>Today</em> card shows today's events, the next one, and your free time until the workday ends.
@@ -529,8 +639,8 @@ async function save() {
       <p class="muted small">Used when Google Calendar is not connected: any calendar's secret iCal (ICS) address.</p>
     </section>
 
-    <section class="card panel">
-      <h2>Comms // Telegram</h2>
+    <section v-if="page === 'telegram'" class="card panel">
+      <h2>Telegram</h2>
       <p class="muted">
         Create a bot with @BotFather and paste its token. Message the bot once: it answers with your chat id, which goes in the
         allow-list. Only allow-listed chats can start runs.
@@ -557,19 +667,8 @@ async function save() {
       </div>
     </section>
 
-    <header class="row">
-      <h2>Inputs</h2>
-      <span class="spacer" />
-      <select class="add-input" value="" @change="addInput(($event.target as HTMLSelectElement).value); ($event.target as HTMLSelectElement).value = ''">
-        <option value="" disabled>Add input…</option>
-        <option v-for="p in inputPresets" :key="p.key" :value="p.key">{{ p.label }}</option>
-      </select>
-    </header>
-    <p v-if="!draft.inputs.length" class="muted small">
-      Inputs feed the Inbox: Slack channels and mentions, Discord channels and mentions, and any JSON endpoint that lists items.
-    </p>
-
-    <section v-for="(input, ii) in draft.inputs" :key="input.id" class="card panel">
+    <template v-for="(input, ii) in draft.inputs" :key="input.id">
+    <section v-if="page === `input:${input.id}`" class="card panel">
       <div class="row">
         <span class="src-tag">{{ sourceTag[input.source.kind] }}</span>
         <input v-model="input.label" class="grow label-input" placeholder="Name" />
@@ -793,17 +892,26 @@ async function save() {
         <button @click="testInput(input)">Test</button>
         <span class="muted small">Tests use the values above, saved or not.</span>
         <span class="spacer" />
-        <button class="danger" @click="draft.inputs.splice(ii, 1)">Remove input</button>
+        <button class="danger" @click="removeInput(ii)">Remove input</button>
       </div>
     </section>
+    </template>
 
-    <header class="row">
-      <h2>Sectors</h2>
-      <span class="spacer" />
-      <button @click="addTarget">Add target</button>
-    </header>
-
-    <section v-for="t in draft.targets" :key="t.id" class="card panel">
+    <template v-for="t in draft.targets" :key="t.id">
+    <template v-if="page === `sector:${t.id}`">
+    <nav class="tabs" role="tablist">
+      <button
+        v-for="tab in sectorTabs"
+        :key="tab.id"
+        role="tab"
+        :aria-selected="sectorTab === tab.id"
+        :class="{ on: sectorTab === tab.id }"
+        @click="sectorTab = tab.id"
+      >
+        {{ tab.label }}
+      </button>
+    </nav>
+    <section v-if="sectorTab === 'basics'" class="card panel">
       <div class="cols">
         <label>
           Scope
@@ -856,7 +964,13 @@ async function save() {
         </template>
       </template>
 
-      <h3>Errors</h3>
+      <div class="row">
+        <span class="spacer" />
+        <button class="danger" @click="removeTarget(t)">Remove sector</button>
+      </div>
+    </section>
+    <section v-if="sectorTab === 'dashboard'" class="card panel">
+      <h2>Errors</h2>
       <div class="cols">
         <label>
           Errors from
@@ -895,58 +1009,6 @@ async function save() {
         Each picked input gets a card on this sector's dashboard with its open items, e.g. Fleetyards feedback.
         <template v-if="!draft.inputs.some((i) => !isAppsignal(i))">Add an input under Inputs first.</template>
       </p>
-
-      <h3>Claude account</h3>
-      <div class="row">
-        <label class="grow">
-          Config directory
-          <input v-model="t.claudeConfigDir" placeholder="~/.claude-work (empty = default ~/.claude)" />
-        </label>
-        <button class="align-end" @click="checkAccount(t)">Check login</button>
-      </div>
-      <div v-if="accounts[t.id]" class="account">
-        <template v-if="typeof accounts[t.id] === 'string'">{{ accounts[t.id] }}</template>
-        <template v-else-if="(accounts[t.id] as ClaudeAccount).loggedIn">
-          <span class="badge ok">logged in</span>
-          {{ (accounts[t.id] as ClaudeAccount).email }} · {{ (accounts[t.id] as ClaudeAccount).planTier || (accounts[t.id] as ClaudeAccount).subscriptionType || (accounts[t.id] as ClaudeAccount).authMethod }}
-        </template>
-        <template v-else><span class="badge bad">not logged in</span></template>
-        <div v-if="loginCmds[t.id]" class="muted login">
-          To log this directory in, run in a terminal: <code>{{ loginCmds[t.id] }}</code>
-        </div>
-      </div>
-
-      <h3>Local checkouts</h3>
-      <p class="muted small">
-        Each run gets a fresh worktree in the repo's worktree folder, detected from where its existing worktrees live. Repos
-        without a checkout here are cloned into Sentinel's own data folder on first use.
-      </p>
-      <div v-for="(co, repo) in t.repoPaths" :key="repo" class="checkout">
-        <div class="row">
-          <code class="repo-name">{{ repo }}</code>
-          <input v-model="co.path" class="grow" placeholder="~/dev/repo" />
-          <button class="danger" @click="delete t.repoPaths[repo]">Remove</button>
-        </div>
-        <div class="cols">
-          <label>
-            Worktree folder
-            <input v-model="co.worktreeDir" placeholder="auto: where its worktrees live, else .worktrees/" />
-          </label>
-          <label>
-            Setup command
-            <input v-model="co.setup" placeholder="e.g. bin/setup" />
-          </label>
-          <label>
-            Teardown command
-            <input v-model="co.teardown" placeholder="e.g. bin/teardown" />
-          </label>
-        </div>
-      </div>
-      <div class="row">
-        <input v-model="repoDraft(t).repo" placeholder="owner/repo" class="repo-name" />
-        <input v-model="repoDraft(t).path" placeholder="~/dev/repo" class="grow" @keydown.enter="addRepoPath(t)" />
-        <button @click="addRepoPath(t)">Add</button>
-      </div>
 
       <h3>Open issue views</h3>
       <p class="muted small">
@@ -1028,6 +1090,60 @@ async function save() {
         </div>
       </div>
 
+    </section>
+    <section v-if="sectorTab === 'claude'" class="card panel">
+      <h2>Claude account</h2>
+      <div class="row">
+        <label class="grow">
+          Config directory
+          <input v-model="t.claudeConfigDir" placeholder="~/.claude-work (empty = default ~/.claude)" />
+        </label>
+        <button class="align-end" @click="checkAccount(t)">Check login</button>
+      </div>
+      <div v-if="accounts[t.id]" class="account">
+        <template v-if="typeof accounts[t.id] === 'string'">{{ accounts[t.id] }}</template>
+        <template v-else-if="(accounts[t.id] as ClaudeAccount).loggedIn">
+          <span class="badge ok">logged in</span>
+          {{ (accounts[t.id] as ClaudeAccount).email }} · {{ (accounts[t.id] as ClaudeAccount).planTier || (accounts[t.id] as ClaudeAccount).subscriptionType || (accounts[t.id] as ClaudeAccount).authMethod }}
+        </template>
+        <template v-else><span class="badge bad">not logged in</span></template>
+        <div v-if="loginCmds[t.id]" class="muted login">
+          To log this directory in, run in a terminal: <code>{{ loginCmds[t.id] }}</code>
+        </div>
+      </div>
+
+      <h3>Local checkouts</h3>
+      <p class="muted small">
+        Each run gets a fresh worktree in the repo's worktree folder, detected from where its existing worktrees live. Repos
+        without a checkout here are cloned into Sentinel's own data folder on first use.
+      </p>
+      <div v-for="(co, repo) in t.repoPaths" :key="repo" class="checkout">
+        <div class="row">
+          <code class="repo-name">{{ repo }}</code>
+          <input v-model="co.path" class="grow" placeholder="~/dev/repo" />
+          <button class="danger" @click="delete t.repoPaths[repo]">Remove</button>
+        </div>
+        <div class="cols">
+          <label>
+            Worktree folder
+            <input v-model="co.worktreeDir" placeholder="auto: where its worktrees live, else .worktrees/" />
+          </label>
+          <label>
+            Setup command
+            <input v-model="co.setup" placeholder="e.g. bin/setup" />
+          </label>
+          <label>
+            Teardown command
+            <input v-model="co.teardown" placeholder="e.g. bin/teardown" />
+          </label>
+        </div>
+      </div>
+      <div class="row">
+        <input v-model="repoDraft(t).repo" placeholder="owner/repo" class="repo-name" />
+        <input v-model="repoDraft(t).path" placeholder="~/dev/repo" class="grow" @keydown.enter="addRepoPath(t)" />
+        <button @click="addRepoPath(t)">Add</button>
+      </div>
+
       <h3>Remote control</h3>
       <div class="cols">
         <label>
@@ -1075,21 +1191,147 @@ async function save() {
         git push) rather than reaching for bypassPermissions.
       </p>
 
-      <div class="row">
-        <span class="spacer" />
-        <button class="danger" @click="removeTarget(t)">Remove target</button>
-      </div>
     </section>
+    </template>
+    </template>
+    </div>
   </div>
 </template>
 
 <style scoped>
+.settings {
+  display: flex;
+  align-items: flex-start;
+  min-height: 100%;
+}
+
+.side {
+  position: sticky;
+  top: 0;
+  flex: none;
+  width: 210px;
+  max-height: 100vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 14px 10px 30px;
+  border-right: 1px solid var(--border);
+}
+
+.side-label {
+  padding: 14px 8px 6px;
+}
+
+.side-label:first-child {
+  padding-top: 6px;
+}
+
+.side-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  letter-spacing: 0.04em;
+}
+
+.side-item:hover:not(:disabled) {
+  box-shadow: none;
+  border-color: var(--border);
+}
+
+.side-item.on {
+  border-color: var(--accent-dim);
+  background: linear-gradient(90deg, rgb(var(--accent-rgb) / 14%), rgb(var(--accent-rgb) / 3%));
+  color: var(--accent);
+}
+
+.side-item.off {
+  color: var(--muted);
+}
+
+.side-text {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.side-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+
+.side-dot.bad {
+  background: var(--bad);
+}
+
+.side-add {
+  margin-top: 4px;
+  width: auto;
+  font-size: 12.5px;
+  padding: 4px 10px;
+  color: var(--muted);
+  background: transparent;
+  border: 1px dashed var(--border);
+  text-align: left;
+}
+
 .page {
-  padding: 20px 24px 60px;
+  flex: 1;
+  min-width: 0;
+  padding: 0 24px 60px;
   display: flex;
   flex-direction: column;
   gap: 16px;
   max-width: 920px;
+}
+
+.top {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin: 0 -24px;
+  padding: 18px 24px 12px;
+  background: var(--bg-raised);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--border);
+}
+
+.tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.tabs button {
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: 6px 14px;
+  margin-bottom: -1px;
+  font-size: 13px;
+  letter-spacing: 0.06em;
+}
+
+.tabs button:hover:not(:disabled) {
+  box-shadow: none;
+  color: var(--text);
+}
+
+.tabs button.on {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
 }
 
 h1 {
@@ -1266,10 +1508,6 @@ label.check {
 
 .param-name {
   max-width: 280px;
-}
-
-.add-input {
-  width: auto;
 }
 
 .src-tag {

@@ -13,7 +13,7 @@ import DependabotView from "./components/DependabotView.vue";
 import SentinelLogo from "./components/SentinelLogo.vue";
 import { applyTheme } from "./theme";
 
-type View = { kind: "target"; id: string } | { kind: "inbox" } | { kind: "todos" } | { kind: "releases" } | { kind: "dependabot" } | { kind: "runs" } | { kind: "schedules" } | { kind: "settings" };
+type View = { kind: "target"; id: string } | { kind: "inbox" } | { kind: "todos" } | { kind: "releases" } | { kind: "dependabot" } | { kind: "runs" } | { kind: "schedules" } | { kind: "settings"; start?: string };
 
 const config = ref<Config | null>(null);
 const viewer = ref<string | null>(null);
@@ -190,7 +190,7 @@ onUnmounted(() => unlisten.forEach((u) => u()));
         :config="config!"
         :runs="runs"
         @run-started="openRun"
-        @open-settings="view = { kind: 'settings' }"
+        @open-settings="(start) => (view = { kind: 'settings', start })"
         @open-run="(id) => { selectedRunId = id; view = { kind: 'runs' }; }"
       />
       <div v-else-if="view.kind === 'todos' && config" class="todos-page">
@@ -217,7 +217,7 @@ onUnmounted(() => unlisten.forEach((u) => u()));
         @run-started="openRun"
         @open-run="(id) => { selectedRunId = id; view = { kind: 'runs' }; }"
       />
-      <SettingsView v-else-if="view.kind === 'settings' && config" :config="config" @saved="onSaved" />
+      <SettingsView v-else-if="view.kind === 'settings' && config" :config="config" :start="view.start" @saved="onSaved" />
     </main>
   </div>
 </template>
