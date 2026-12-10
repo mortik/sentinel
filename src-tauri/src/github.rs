@@ -731,7 +731,7 @@ impl Gh {
         for e in &list {
             let kind = e["type"].as_str().unwrap_or("");
             let message = e["message"].as_str().unwrap_or("").to_string();
-            if kind == "RATE_LIMITED" {
+            if is_rate_limit(e) {
                 let reset = self.health().rate_reset.unwrap_or_else(|| now() + 60);
                 self.health.lock().unwrap().blocked_until = Some(reset);
                 return AuthError::RateLimited { reset }.into();
@@ -1695,9 +1695,27 @@ pub async fn resolve_token(configured: Option<&str>) -> Result<String> {
     Ok(token)
 }
 
+/// GitHub has reported GraphQL rate limits as `RATE_LIMITED` and, more
+/// recently, as `RATE_LIMIT` with code `graphql_rate_limit`.
+fn is_rate_limit(error: &Value) -> bool {
+    matches!(error["type"].as_str(), Some("RATE_LIMITED" | "RATE_LIMIT"))
+        || error["code"].as_str() == Some("graphql_rate_limit")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recognises_graphql_rate_limit_errors() {
+        assert!(is_rate_limit(&json!({"type": "RATE_LIMITED"})));
+        assert!(is_rate_limit(&json!({
+            "code": "graphql_rate_limit",
+            "message": "API rate limit already exceeded for user ID 1.",
+            "type": "RATE_LIMIT"
+        })));
+        assert!(!is_rate_limit(&json!({"type": "NOT_FOUND"})));
+    }
 
     #[test]
     fn scope_from_insufficient_scopes_message() {
