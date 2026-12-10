@@ -477,6 +477,19 @@ export const api = {
 export const WARP_TERMINAL = "warp";
 export const ORCA_TERMINAL = "orca terminal create --worktree path:{dir} --title {title} --command {command} --focus";
 
+/** The app "Open in …" buttons name, from the terminal setting. */
+export function terminalName(terminal: string): string {
+  const cmd = terminal.trim();
+  if (!cmd) return navigator.userAgent.includes("Mac") ? "Terminal" : "terminal";
+  if (cmd === WARP_TERMINAL) return "Warp";
+  if (cmd === ORCA_TERMINAL) return "Orca";
+  // `open -na Ghostty …` / `open -a "iTerm" …` name the app after -a.
+  const app = cmd.match(/^open\b.*?\s-[a-zA-Z]*a\s+("[^"]+"|'[^']+'|\S+)/)?.[1];
+  const name = (app ?? cmd.split(/\s+/)[0]).replace(/^["']|["']$/g, "").replace(/\.app$/, "");
+  const base = name.split("/").pop() || name;
+  return base === base.toLowerCase() ? base.charAt(0).toUpperCase() + base.slice(1) : base;
+}
+
 export function on<T>(event: string, handler: (payload: T) => void): Promise<UnlistenFn> {
   return listen<T>(event, (e) => handler(e.payload));
 }

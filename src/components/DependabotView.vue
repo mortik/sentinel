@@ -2,7 +2,7 @@
 import { cached } from "../pageCache";
 import { computed, onMounted, ref, watch } from "vue";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { api, mergeBadge, timeAgo, type Config, type Item, type Run } from "../api";
+import { api, mergeBadge, terminalName, timeAgo, type Config, type Item, type Run } from "../api";
 import { canWatchGreen, toggleWatchGreen, watchedGreen } from "../greenWatch";
 
 const props = defineProps<{ config: Config }>();
@@ -66,7 +66,7 @@ function runQueue(repo: string) {
 function queueInTerminal(repo: string) {
   act(`term:${repo}`, async () => {
     await api.startTerminal(sector.value!, repo, null, command.value);
-    notice.value = `Opened ${command.value} for ${repo} in your terminal.`;
+    notice.value = `Opened ${command.value} for ${repo} in ${terminalName(props.config.terminal)}.`;
   });
 }
 
@@ -126,7 +126,7 @@ onMounted(load);
           <span v-if="r.failing" class="badge bad">{{ r.failing }} failing</span>
           <span class="spacer" />
           <button :disabled="!!busy" title="Open an interactive claude in a new worktree with this command" @click="queueInTerminal(r.repo)">
-            {{ busy === `term:${r.repo}` ? "Opening…" : "In terminal" }}
+            {{ busy === `term:${r.repo}` ? "Opening…" : `In ${terminalName(config.terminal)}` }}
           </button>
           <button class="primary" :disabled="!!busy" :title="`Start a Claude run with ${command} on this repo`" @click="runQueue(r.repo)">
             {{ busy === `run:${r.repo}` ? "Starting…" : `Run ${command}` }}

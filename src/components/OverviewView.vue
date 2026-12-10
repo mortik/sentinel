@@ -22,6 +22,7 @@ import {
   type Overview,
   type Run,
   type Target,
+  terminalName,
 } from "../api";
 import TodoPanel from "./TodoPanel.vue";
 import InboxCard from "./InboxCard.vue";
@@ -629,7 +630,7 @@ onUnmounted(() => {
           title="Open an interactive claude in a new worktree, in your terminal. Nothing is recorded under Runs."
           @click="startInTerminal"
         >
-          Start in terminal
+          Start in {{ terminalName(config.terminal) }}
         </button>
         <button class="primary" :disabled="starting || !asking.prompt.trim() || !asking.repo.includes('/')" @click="start">
           {{ starting ? "Starting…" : "Start run" }}
