@@ -133,6 +133,28 @@ async function pickFolder<K extends string>(into: Record<K, string>, key: K, tit
   if (path) into[key] = path;
 }
 
+const BUILTIN_HEADER = "builtin";
+const ownPicking = reactive<Record<string, boolean>>({});
+
+function ownHeader(t: Target) {
+  return !!t.headerImage && t.headerImage !== BUILTIN_HEADER;
+}
+
+function setHeader(t: Target, value: string) {
+  ownPicking[t.id] = false;
+  t.headerImage = value;
+}
+
+async function chooseOwnHeader(t: Target) {
+  ownPicking[t.id] = true;
+  if (!ownHeader(t)) t.headerImage = "";
+  await pickHeaderImage(t);
+}
+
+function fileName(path: string) {
+  return path.trim().split("/").pop() || path;
+}
+
 async function pickHeaderImage(into: { headerImage: string }) {
   const path = await api.pickImage();
   if (path) into.headerImage = path;
@@ -928,14 +950,27 @@ async function save() {
         </label>
       </div>
 
-      <label>
-        Header image
-        <div class="row">
-          <input v-model="t.headerImage" placeholder="empty = the image under Theme, else the built-in one" />
-          <button @click="pickHeaderImage(t)">Choose…</button>
-          <button v-if="t.headerImage" @click="t.headerImage = ''">Clear</button>
+      <div class="field">
+        <span class="field-label">Header image</span>
+        <div class="row toggles">
+          <label class="check">
+            <input type="radio" :checked="!t.headerImage && !ownPicking[t.id]" @change="setHeader(t, '')" />
+            {{ draft.headerImage.trim() ? `Same as Theme (${fileName(draft.headerImage)})` : "Built-in space scene (default)" }}
+          </label>
+          <label v-if="draft.headerImage.trim() || t.headerImage === BUILTIN_HEADER" class="check">
+            <input type="radio" :checked="t.headerImage === BUILTIN_HEADER" @change="setHeader(t, BUILTIN_HEADER)" />
+            Built-in space scene
+          </label>
+          <label class="check">
+            <input type="radio" :checked="ownHeader(t) || ownPicking[t.id]" @change="chooseOwnHeader(t)" />
+            Own picture
+          </label>
         </div>
-      </label>
+        <div v-if="ownHeader(t) || ownPicking[t.id]" class="row">
+          <input v-model="t.headerImage" class="grow" placeholder="~/Pictures/sector.jpg" />
+          <button @click="pickHeaderImage(t)">Choose…</button>
+        </div>
+      </div>
 
       <template v-if="t.scope && !t.scope.includes('/')">
         <h3>Repositories</h3>

@@ -317,6 +317,10 @@ impl Checkout {
     }
 }
 
+/// A sector header image value meaning "the built-in scene", even when a
+/// global picture is set.
+pub const BUILTIN_HEADER: &str = "builtin";
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Target {
@@ -345,7 +349,8 @@ pub struct Target {
     pub appsignal_scope: ErrorScope,
     /// Inputs whose open items get a card on this sector's dashboard.
     pub inbox_input_ids: Vec<String>,
-    /// Local picture for this sector's dashboard header; empty = the global one.
+    /// Local picture for this sector's dashboard header; empty = the global
+    /// one, [`BUILTIN_HEADER`] = the built-in scene.
     pub header_image: String,
 }
 

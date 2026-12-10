@@ -61,7 +61,7 @@ Follow-ups resume the same Claude session in the same worktree and continue the 
 
 ### Header image
 
-Each sector can show its own picture behind its dashboard's title, for example a game screenshot or wallpaper: set *Header image* in the sector's settings. Sectors without one use the global *Dashboard header image* under Settings → Theme, and without that the built-in space scene. The pictures stay on your machine; nothing is added to the repository.
+Each sector can show its own picture behind its dashboard's title, for example a game screenshot or wallpaper: set *Header image* in the sector's settings. Sectors without one use the global *Dashboard header image* under Settings → Theme, and without that the built-in space scene; pick *Built-in space scene* to give one sector the scene while a global picture is set. The pictures stay on your machine; nothing is added to the repository.
 
 ### Google Calendar
 

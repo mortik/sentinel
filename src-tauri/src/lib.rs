@@ -90,7 +90,8 @@ async fn calendar_today(state: State<'_, Shared>) -> CmdResult<Vec<calendar::Eve
 }
 
 /// A sector's header picture as a data URL, so it can come from anywhere on
-/// disk. Falls back to the global picture when the sector has none.
+/// disk. Falls back to the global picture when the sector has none; a sector
+/// set to `builtin` always gets the built-in scene.
 #[tauri::command]
 fn header_image(state: State<'_, Shared>, target_id: Option<String>) -> CmdResult<Option<String>> {
     use base64::Engine;
@@ -98,6 +99,9 @@ fn header_image(state: State<'_, Shared>, target_id: Option<String>) -> CmdResul
     let own = target_id
         .and_then(|id| cfg.targets.iter().find(|t| t.id == id).map(|t| t.header_image.trim().to_string()))
         .unwrap_or_default();
+    if own == config::BUILTIN_HEADER {
+        return Ok(None);
+    }
     let path = if own.is_empty() { cfg.header_image.trim().to_string() } else { own };
     if path.is_empty() {
         return Ok(None);
