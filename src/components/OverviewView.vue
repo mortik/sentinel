@@ -1175,15 +1175,6 @@ onUnmounted(() => {
                 </div>
                 <div class="actions">
                   <button
-                    v-if="canWatchGreen(i)"
-                    class="watch-btn"
-                    :class="{ on: watchedGreen.has(i.url) }"
-                    :title="watchedGreen.has(i.url) ? 'Stop waiting for green checks' : 'Notify me once its checks are green'"
-                    @click="toggleWatchGreen(i)"
-                  >
-                    🔔
-                  </button>
-                  <button
                     v-if="quickAction(i, card.s.key)"
                     class="quick-btn nowrap"
                     :class="{ resume: quickRun(i, quickAction(i, card.s.key)!.prompt) }"
@@ -1204,6 +1195,15 @@ onUnmounted(() => {
                     }}
                   </button>
                   <span class="claude-btns">
+                    <button
+                      v-if="canWatchGreen(i)"
+                      class="watch-btn"
+                      :class="{ on: watchedGreen.has(i.url) }"
+                      :title="watchedGreen.has(i.url) ? 'Stop waiting for green checks' : 'Notify me once its checks are green'"
+                      @click="toggleWatchGreen(i)"
+                    >
+                      🔔
+                    </button>
                     <button
                       class="ask-btn"
                       :class="{ live: resumable(i) }"
