@@ -1057,26 +1057,31 @@ onUnmounted(() => {
 }
 
 .hero .sector-tabs button {
-  padding: 3px 12px;
+  padding: 5px 14px;
   border-radius: 999px;
-  border: 1px solid rgb(160 210 255 / 22%);
-  background: rgb(4 8 20 / 45%);
-  color: rgb(220 236 255 / 75%);
-  font-size: 13px;
-  letter-spacing: 0.04em;
+  border: 1px solid rgb(160 210 255 / 30%);
+  background: rgb(4 8 20 / 78%);
+  backdrop-filter: blur(8px);
+  color: #e6f1ff;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 70%);
 }
 
 .hero .sector-tabs button:hover:not(:disabled) {
-  color: #f2f8ff;
-  border-color: rgb(160 210 255 / 45%);
+  color: #fff;
+  border-color: rgb(160 210 255 / 60%);
+  background: rgb(10 18 36 / 88%);
   box-shadow: none;
 }
 
 .hero .sector-tabs button.on {
-  color: #f2f8ff;
-  border-color: rgb(111 232 255 / 70%);
-  background: rgb(111 232 255 / 16%);
-  box-shadow: 0 0 12px rgb(111 232 255 / 25%);
+  color: #04101c;
+  text-shadow: none;
+  border-color: #6fe8ff;
+  background: #6fe8ff;
+  box-shadow: 0 0 14px rgb(111 232 255 / 45%);
 }
 
 .hero button {
