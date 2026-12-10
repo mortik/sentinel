@@ -1448,7 +1448,8 @@ ul {
   flex: none;
   align-self: flex-start;
   margin-top: 2px;
-  width: 92px;
+  min-width: 92px;
+  max-width: 180px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
