@@ -2,6 +2,7 @@
 import { computed, ref, watch } from "vue";
 import { api, timeAgo, type SectorStats, type StatsEvent, type Target } from "../api";
 import { cached } from "../pageCache";
+import BootRadar from "./BootRadar.vue";
 
 const props = defineProps<{ target: Target }>();
 
@@ -42,6 +43,8 @@ async function load() {
   }
 }
 watch(days, load, { immediate: true });
+
+const bootTitle = computed(() => `Gathering your activity // last ${days.value} days and the ${days.value} before`);
 
 const DAY = 86_400_000;
 const bounds = computed(() => {
@@ -257,7 +260,8 @@ const repos = computed(() => {
       </div>
       <span class="hud-label">compared with the {{ days }} days before</span>
       <span class="spacer" />
-      <span v-if="stats" class="hud-label">as {{ stats.login }} · fetched {{ timeAgo(stats.fetchedAt) }} ago</span>
+      <span v-if="stats && loading" class="hud-label syncing">refreshing…</span>
+      <span v-else-if="stats" class="hud-label">as {{ stats.login }} · fetched {{ timeAgo(stats.fetchedAt) }} ago</span>
       <button :disabled="loading" @click="load">{{ loading ? "Loading…" : "Refresh" }}</button>
     </div>
 
@@ -266,10 +270,18 @@ const repos = computed(() => {
       Some searches hit GitHub's result limit, so the oldest {{ stats.truncated.join(", ") }} may be missing, mostly in the
       earlier period.
     </p>
-    <p v-if="!stats && loading" class="muted">Gathering your activity…</p>
+    <BootRadar
+      v-if="!stats && !error"
+      :title="bootTitle"
+      :steps="[
+        { label: 'Pull requests, reviews, issues and comments from GitHub', done: false, active: loading },
+        { label: 'Claude runs from this Mac', done: false, active: loading },
+      ]"
+    />
 
     <template v-if="stats">
       <section class="panel chart-panel">
+        <span v-if="loading" class="scan" aria-hidden="true" />
         <header class="row">
           <h2>Your activity per {{ days === 90 ? "week" : "day" }}</h2>
           <span class="spacer" />
@@ -306,6 +318,7 @@ const repos = computed(() => {
         <h2>{{ g.title }}</h2>
         <div class="tiles">
           <div v-for="tile in g.tiles" :key="tile.label" class="tile panel" :title="tile.hint">
+            <span v-if="loading" class="scan" aria-hidden="true" />
             <span class="hud-label">{{ tile.label }}</span>
             <span class="value">{{ tile.value }}</span>
             <span class="delta">{{ tile.delta ?? (tile.hint && !tile.delta ? tile.hint : "") }}</span>
@@ -315,7 +328,9 @@ const repos = computed(() => {
 
       <section v-if="repos.length" class="group">
         <h2>By repository · last {{ days }} days</h2>
-        <table class="panel">
+        <div class="panel table-wrap">
+        <span v-if="loading" class="scan" aria-hidden="true" />
+        <table>
           <thead>
             <tr>
               <th>Repository</th>
@@ -337,12 +352,45 @@ const repos = computed(() => {
             </tr>
           </tbody>
         </table>
+        </div>
       </section>
     </template>
   </div>
 </template>
 
 <style scoped>
+/* A scan line runs along the top of a panel while the stats refresh. */
+.scan {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 1px;
+  right: 1px;
+  height: 2px;
+  z-index: 3;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent) no-repeat;
+  background-size: 35% 100%;
+  box-shadow: 0 0 8px rgb(var(--accent-rgb) / 40%);
+  animation: panel-scan 1.1s linear infinite;
+  pointer-events: none;
+}
+
+@keyframes panel-scan {
+  from {
+    background-position: -40% 0;
+  }
+
+  to {
+    background-position: 140% 0;
+  }
+}
+
+.syncing {
+  color: var(--accent);
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
 .stats {
   display: flex;
   flex-direction: column;
@@ -493,6 +541,10 @@ h2 {
   font-size: 12.5px;
   color: var(--muted);
   min-height: 1.2em;
+}
+
+.table-wrap {
+  overflow: hidden;
 }
 
 table {
