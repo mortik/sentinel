@@ -28,7 +28,7 @@ import InboxCard from "./InboxCard.vue";
 import { canWatchGreen, toggleWatchGreen, watchedGreen } from "../greenWatch";
 
 const props = defineProps<{ target: Target; config: Config; runs: Run[] }>();
-const emit = defineEmits<{ "run-started": [run: Run]; "open-settings": [start?: string]; "open-run": [id: string] }>();
+const emit = defineEmits<{ "run-started": [run: Run]; "open-settings": [start?: string]; "open-run": [id: string]; "select-target": [id: string] }>();
 
 // A sector not yet linked to AppSignal still gets the card, pointing at the
 // setting, as soon as there is an AppSignal input to link.
@@ -574,15 +574,29 @@ onUnmounted(() => {
 
 <template>
   <div class="page">
-    <header class="row head hero" :style="heroStyle">
-      <div>
-        <div class="hud-label">Sector // {{ target.scope.includes("/") ? "repository" : "organization" }}</div>
-        <h1><span class="glyph">◈</span>{{ target.label || target.scope }}</h1>
-        <span class="hud-label">{{ target.scope }}<template v-if="target.repos?.length"> · {{ target.repos.length }} selected repo{{ target.repos.length === 1 ? "" : "s" }}</template><template v-if="overview"> · synced {{ timeAgo(overview.fetchedAt) }} ago</template></span>
+    <header class="head hero" :style="heroStyle">
+      <nav v-if="config.targets.length > 1" class="sector-tabs" aria-label="Sectors">
+        <button
+          v-for="(t, ti) in config.targets"
+          :key="t.id"
+          :class="{ on: t.id === target.id }"
+          :aria-current="t.id === target.id ? 'page' : undefined"
+          :title="ti < 9 ? `${t.scope} · ⌘${ti + 1}` : t.scope"
+          @click="t.id !== target.id && emit('select-target', t.id)"
+        >
+          {{ t.label || t.scope || "Untitled" }}
+        </button>
+      </nav>
+      <div class="row hero-main">
+        <div>
+          <div class="hud-label">Sector // {{ target.scope.includes("/") ? "repository" : "organization" }}</div>
+          <h1><span class="glyph">◈</span>{{ target.label || target.scope }}</h1>
+          <span class="hud-label">{{ target.scope }}<template v-if="target.repos?.length"> · {{ target.repos.length }} selected repo{{ target.repos.length === 1 ? "" : "s" }}</template><template v-if="overview"> · synced {{ timeAgo(overview.fetchedAt) }} ago</template></span>
+        </div>
+        <span class="spacer" />
+        <button @click="ask(null)">Ask Claude…</button>
+        <button :disabled="loading" @click="load">{{ loading ? "Loading…" : "Refresh" }}</button>
       </div>
-      <span class="spacer" />
-      <button @click="ask(null)">Ask Claude…</button>
-      <button :disabled="loading" @click="load">{{ loading ? "Loading…" : "Refresh" }}</button>
     </header>
 
     <div v-if="asking" class="ask panel">
@@ -1025,6 +1039,43 @@ onUnmounted(() => {
     #050816;
   box-shadow: var(--panel-shadow);
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.hero-main {
+  align-items: flex-end;
+}
+
+.sector-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.hero .sector-tabs button {
+  padding: 3px 12px;
+  border-radius: 999px;
+  border: 1px solid rgb(160 210 255 / 22%);
+  background: rgb(4 8 20 / 45%);
+  color: rgb(220 236 255 / 75%);
+  font-size: 13px;
+  letter-spacing: 0.04em;
+}
+
+.hero .sector-tabs button:hover:not(:disabled) {
+  color: #f2f8ff;
+  border-color: rgb(160 210 255 / 45%);
+  box-shadow: none;
+}
+
+.hero .sector-tabs button.on {
+  color: #f2f8ff;
+  border-color: rgb(111 232 255 / 70%);
+  background: rgb(111 232 255 / 16%);
+  box-shadow: 0 0 12px rgb(111 232 255 / 25%);
 }
 
 .hero button {
