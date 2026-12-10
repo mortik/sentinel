@@ -1140,7 +1140,7 @@ onUnmounted(() => {
             <p v-if="card.s.error" class="error view-error">{{ card.s.error }}</p>
             <p v-else-if="!card.s.items.length" class="none muted">All clear</p>
             <ul>
-              <li v-for="i in card.s.items" :key="i.url" class="item" :data-key="i.url" :class="{ ready: card.s.key === 'myPrs' && readyToMerge(i) }">
+              <li v-for="i in card.s.items" :key="i.url" class="item" :data-key="i.url" :class="{ ready: card.s.key === 'myPrs' && readyToMerge(i), 'actions-below': quickAction(i, card.s.key) }">
                 <span v-if="showRepoBadge" class="repo-badge" :title="i.repo">{{ repoLabel(i.repo) }}</span>
                 <div class="item-main" role="link" tabindex="0" @click="openUrl(i.url)" @keydown.enter="openUrl(i.url)">
                   <div class="title">
@@ -1923,6 +1923,17 @@ ul {
   flex-direction: column;
   align-items: flex-end;
   gap: 5px;
+}
+
+.actions-below {
+  flex-wrap: wrap;
+}
+
+.actions-below .actions {
+  flex: 0 0 100%;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-end;
 }
 
 .title {
