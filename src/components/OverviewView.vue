@@ -23,6 +23,8 @@ import {
   type Run,
   type Target,
   terminalName,
+  githubProblem,
+  isRateLimit,
   type TerminalSession,
 } from "../api";
 import TodoPanel from "./TodoPanel.vue";
@@ -30,7 +32,13 @@ import InboxCard from "./InboxCard.vue";
 import StatsView from "./StatsView.vue";
 import { canWatchGreen, toggleWatchGreen, watchedGreen } from "../greenWatch";
 
-const props = defineProps<{ target: Target; config: Config; runs: Run[]; mode: "dashboard" | "stats" }>();
+const props = defineProps<{
+  target: Target;
+  config: Config;
+  runs: Run[];
+  mode: "dashboard" | "stats";
+  linkProblem: string | null;
+}>();
 const emit = defineEmits<{ "run-started": [run: Run]; "open-settings": [start?: string]; "open-run": [id: string]; "select-target": [id: string]; "update:mode": [mode: "dashboard" | "stats"] }>();
 
 // A sector not yet linked to AppSignal still gets the card, pointing at the
@@ -514,6 +522,14 @@ const presets = computed(() => {
   ];
 });
 
+// The app's GitHub link problem and this page's own load error, once each.
+const notices = computed(() => {
+  const texts = [props.linkProblem, error.value ? githubProblem(error.value, "scan") : null].filter(
+    (t): t is string => !!t,
+  );
+  return [...new Set(texts)].map((text) => ({ text, warn: isRateLimit(text) }));
+});
+
 type Source = "overview" | "bumps" | "local" | "calendar";
 const SOURCE_LABELS: Record<Source, string> = {
   overview: "reviews, pull requests and issues",
@@ -794,7 +810,10 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <div v-if="error" class="error">{{ error }}</div>
+    <div v-for="n in notices" :key="n.text" class="notice" :class="{ warn: n.warn }" role="status">
+      <span class="notice-mark" aria-hidden="true">{{ n.warn ? "⏸" : "!" }}</span>
+      <span>{{ n.text }}<template v-if="n.warn && overview"> · showing the data from {{ timeAgo(overview.fetchedAt) }} ago</template></span>
+    </div>
 
     <nav v-if="nowGroups.length" class="now panel" aria-label="Needs you now">
       <span class="hud-label now-label">Now</span>
@@ -1533,6 +1552,36 @@ h2 {
   to {
     background-position: 140% 0;
   }
+}
+
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-radius: var(--radius);
+  font-size: 13.5px;
+  color: var(--bad);
+  background: color-mix(in srgb, var(--bad) 7%, transparent);
+  border: 1px solid color-mix(in srgb, var(--bad) 35%, transparent);
+}
+
+.notice.warn {
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 7%, transparent);
+  border-color: color-mix(in srgb, var(--warn) 35%, transparent);
+}
+
+.notice-mark {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1px solid currentcolor;
+  font-size: 11px;
+  font-weight: 700;
 }
 
 .syncing {

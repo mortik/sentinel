@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import type { UnlistenFn } from "@tauri-apps/api/event";
-import { api, on, type Config, type InputStatus, type Run } from "./api";
+import { api, githubProblem, isRateLimit, on, type Config, type InputStatus, type Run } from "./api";
 import OverviewView from "./components/OverviewView.vue";
 import RunsView from "./components/RunsView.vue";
 import SchedulesView from "./components/SchedulesView.vue";
@@ -63,6 +63,10 @@ watch(view, (next, prev) => {
 });
 
 const sectorMode = ref<"dashboard" | "stats">("dashboard");
+
+const linkProblem = computed(() =>
+  viewerError.value ? githubProblem(viewerError.value, "link") : pollError.value ? githubProblem(pollError.value, "scan") : null,
+);
 
 const lastTargetId = ref<string | null>(null);
 watch(currentTarget, (t) => t && (lastTargetId.value = t.id));
@@ -203,11 +207,8 @@ onUnmounted(() => unlisten.forEach((u) => u()));
     </aside>
 
     <main class="main">
-      <div v-if="viewerError && view.kind !== 'settings'" class="error banner">
-        GitHub is not connected: {{ viewerError }}
-      </div>
-      <div v-else-if="pollError && view.kind !== 'settings'" class="error banner">
-        Scan failed: {{ pollError }}
+      <div v-if="linkProblem && view.kind !== 'settings' && view.kind !== 'target'" class="banner" :class="isRateLimit(linkProblem) ? 'warn-banner' : 'error'">
+        {{ linkProblem }}
       </div>
       <div v-if="rejectedInputs.length && view.kind !== 'settings'" class="error banner">
         {{ rejectedInputs.join(", ") }} {{ rejectedInputs.length > 1 ? "were" : "was" }} rejected and paused:
@@ -220,6 +221,7 @@ onUnmounted(() => unlisten.forEach((u) => u()));
           :target="currentTarget"
           :config="config!"
           :runs="runs"
+          :link-problem="linkProblem"
           v-model:mode="sectorMode"
           @run-started="openRun"
           @open-settings="(start) => (view = { kind: 'settings', start })"
@@ -425,6 +427,14 @@ button.rail-item:hover:not(:disabled) {
   color: var(--accent);
   margin-right: 10px;
   font-size: 0.8em;
+}
+
+.warn-banner {
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 7%, transparent);
+  border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent);
+  border-radius: var(--radius);
+  padding: 8px 12px;
 }
 
 .banner {

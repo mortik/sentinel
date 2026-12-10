@@ -567,6 +567,14 @@ export function newView(): IssueView {
   };
 }
 
+export const isRateLimit = (message: string) => /rate limit/i.test(message);
+
+/** A GitHub link problem as one line: a rate limit is a pause, not a lost link. */
+export function githubProblem(message: string, kind: "link" | "scan"): string {
+  if (isRateLimit(message)) return message.replace(/^.*?(GitHub rate limit)/i, "$1");
+  return kind === "link" ? `GitHub is not connected: ${message}` : `Scan failed: ${message}`;
+}
+
 export function timeAgo(iso: string): string {
   const s = Math.round((Date.now() - new Date(iso).getTime()) / 1000);
   if (s < 60) return `${s}s`;
