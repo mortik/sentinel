@@ -18,6 +18,8 @@ const MEETING_HOSTS: &[&str] = &[
     "webex.com",
     "whereby.com",
     "meet.jit.si",
+    "meet.goto.com",
+    "chime.aws",
 ];
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq)]
@@ -185,12 +187,33 @@ fn parse_duration(s: &str) -> Option<Duration> {
     Some(total)
 }
 
-fn meeting_link(texts: &[&str]) -> Option<String> {
-    texts.iter().find_map(|t| {
-        t.split(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '(' | ')'))
-            .find(|w| w.starts_with("https://") && MEETING_HOSTS.iter().any(|h| w.contains(h)))
-            .map(|w| w.trim_end_matches(['.', ',', ';']).to_string())
+fn urls(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| {
+        c.is_whitespace() || matches!(c, '<' | '>' | '"' | '\'' | '(' | ')' | '[' | ']')
     })
+    .filter_map(|w| {
+        w.find("https://")
+            .or_else(|| w.find("http://"))
+            .map(|i| &w[i..])
+    })
+    .map(|u| u.trim_end_matches(['.', ',', ';']))
+}
+
+fn on_host(url: &str, hosts: &[&str]) -> bool {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    let host = rest.split(['/', '?', '#', ':']).next().unwrap_or_default();
+    hosts.iter().any(|h| {
+        host.strip_suffix(h)
+            .is_some_and(|sub| sub.is_empty() || sub.ends_with('.'))
+    })
+}
+
+pub fn meeting_link(texts: &[&str]) -> Option<String> {
+    texts
+        .iter()
+        .flat_map(|t| urls(t))
+        .find(|u| on_host(u, MEETING_HOSTS))
+        .map(|u| u.replace("&amp;", "&"))
 }
 
 /// Occurrences of `dtstart`'s recurrence starting in `[from, to)`, using the
@@ -312,10 +335,18 @@ pub fn events_between(ics: &str, from: DateTime<Local>, to: DateTime<Local>) -> 
         let location = get("LOCATION")
             .map(|p| unescape(&p.value))
             .filter(|l| !l.trim().is_empty());
-        let texts: Vec<String> = ["X-GOOGLE-CONFERENCE", "URL", "LOCATION", "DESCRIPTION"]
-            .iter()
-            .filter_map(|n| get(n).map(|p| unescape(&p.value)))
-            .collect();
+        let texts: Vec<String> = [
+            "X-GOOGLE-CONFERENCE",
+            "X-MICROSOFT-SKYPETEAMSMEETINGURL",
+            "CONFERENCE",
+            "URL",
+            "LOCATION",
+            "DESCRIPTION",
+            "X-ALT-DESC",
+        ]
+        .iter()
+        .filter_map(|n| get(n).map(|p| unescape(&p.value)))
+        .collect();
         let link = meeting_link(&texts.iter().map(String::as_str).collect::<Vec<_>>());
         let is = |name: &str, value: &str| {
             get(name).is_some_and(|p| p.value.eq_ignore_ascii_case(value))
@@ -447,6 +478,24 @@ END:VCALENDAR\r
             EventKind::Meeting
         );
         assert_eq!(kind("URL:https://zoom.us/j/1"), EventKind::Meeting);
+    }
+
+    #[test]
+    fn finds_call_links() {
+        assert_eq!(
+            meeting_link(&[
+                "https://example.com/agenda",
+                "Call: <a href='https://us02.zoom.us/j/1?a=1&amp;pwd=2'>"
+            ])
+            .as_deref(),
+            Some("https://us02.zoom.us/j/1?a=1&pwd=2")
+        );
+        assert_eq!(
+            meeting_link(&["Link:https://meet.google.com/abc."]).as_deref(),
+            Some("https://meet.google.com/abc")
+        );
+        assert_eq!(meeting_link(&["https://example.com/?to=zoom.us"]), None);
+        assert_eq!(meeting_link(&["https://notzoom.us/j/1"]), None);
     }
 
     #[test]

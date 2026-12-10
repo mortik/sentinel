@@ -1,7 +1,7 @@
 //! Google Calendar through the Calendar API: a loopback OAuth sign-in with
 //! PKCE, read-only access, and today's events from the chosen calendars.
 
-use crate::calendar::{Event, EventKind};
+use crate::calendar::{self, Event, EventKind};
 use anyhow::{Context, Result, anyhow, bail};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::{DateTime, Duration, Local, NaiveDate, TimeZone};
@@ -367,6 +367,12 @@ fn to_event(e: &Value) -> Option<Event> {
             .and_then(|p| p["uri"].as_str())
             .map(String::from)
     });
+    let link = link.or_else(|| {
+        calendar::meeting_link(&[
+            e["location"].as_str().unwrap_or_default(),
+            e["description"].as_str().unwrap_or_default(),
+        ])
+    });
     let kind = if e["eventType"].as_str() == Some("focusTime") {
         EventKind::Focus
     } else {
@@ -516,5 +522,10 @@ mod tests {
         let z = to_event(&zoom).unwrap();
         assert!(z.all_day);
         assert_eq!(z.link.as_deref(), Some("https://zoom.us/j/1"));
+        let noted = json!({ "summary": "Sync", "start": { "dateTime": "2026-12-09T18:00:00Z" },
+            "description": "Join: https://teams.microsoft.com/l/1" });
+        let n = to_event(&noted).unwrap();
+        assert_eq!(n.link.as_deref(), Some("https://teams.microsoft.com/l/1"));
+        assert_eq!(n.kind, EventKind::Meeting);
     }
 }
