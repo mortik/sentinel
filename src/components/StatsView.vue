@@ -328,18 +328,20 @@ const repos = computed(() => {
         </div>
       </section>
 
-      <section v-for="g in groups" :key="g.title" class="group">
-        <h2>{{ g.title }}</h2>
-        <div class="tiles">
-          <div v-for="tile in g.tiles" :key="tile.label" class="tile panel">
-            <span v-if="loading" class="scan" aria-hidden="true" />
-            <span class="hud-label">{{ tile.label }}</span>
-            <span class="value">{{ tile.value }}</span>
-            <span v-if="tile.delta" class="delta">{{ tile.delta }}</span>
-            <span v-if="tile.hint" class="hint">{{ tile.hint }}</span>
+      <div class="groups">
+        <section v-for="g in groups" :key="g.title" class="group">
+          <h2>{{ g.title }}</h2>
+          <div class="tiles">
+            <div v-for="tile in g.tiles" :key="tile.label" class="tile panel">
+              <span v-if="loading" class="scan" aria-hidden="true" />
+              <span class="hud-label">{{ tile.label }}</span>
+              <span class="value">{{ tile.value }}</span>
+              <span v-if="tile.delta" class="delta">{{ tile.delta }}</span>
+              <span v-if="tile.hint" class="hint">{{ tile.hint }}</span>
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+      </div>
 
       <section v-if="repos.length" class="group">
         <h2>By repository · last {{ days }} days</h2>
@@ -546,16 +548,37 @@ h2 {
   color: var(--heading);
 }
 
+.groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(max(480px, 34%), 1fr));
+  gap: 18px;
+}
+
 .group {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
 .tiles {
+  flex: 1;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 10px;
+}
+
+@container (max-width: 640px) {
+  .tiles {
+    grid-auto-flow: row;
+    grid-auto-columns: auto;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .tile:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
 }
 
 .tile {
