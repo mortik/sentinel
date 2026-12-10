@@ -1262,6 +1262,7 @@ onUnmounted(() => {
 <style scoped>
 .page {
   padding: 24px 28px;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   gap: 18px;
@@ -1280,7 +1281,7 @@ onUnmounted(() => {
   min-height: 200px;
   border: none;
   border-radius: 0;
-  overflow: hidden;
+  overflow-x: clip;
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -1288,18 +1289,19 @@ onUnmounted(() => {
   gap: 18px;
 }
 
-/* The picture lives on its own layer so it can fade into the page at the bottom. */
+/* The picture lives on its own layer below the page content, so it can run under the first cards and fade out there. */
 .hero::before {
   content: "";
   position: absolute;
-  inset: 0;
+  inset: 0 0 -120px;
+  z-index: -1;
   background:
     linear-gradient(90deg, rgb(4 8 20 / 88%) 0%, rgb(4 8 20 / 62%) 30%, rgb(4 8 20 / 0%) 55%),
     linear-gradient(270deg, rgb(4 8 20 / 70%) 0%, rgb(4 8 20 / 0%) 25%),
     linear-gradient(0deg, rgb(4 8 20 / 45%) 0%, rgb(4 8 20 / 0%) 60%),
     var(--hero-image, url("../assets/header-space.svg")) center / cover no-repeat,
     #050816;
-  mask-image: linear-gradient(to bottom, #000 86%, transparent);
+  mask-image: linear-gradient(to bottom, #000 55%, transparent);
 }
 
 .hero-main {
