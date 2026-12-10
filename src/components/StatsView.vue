@@ -302,7 +302,7 @@ const repos = computed(() => {
           <div class="axis" :style="{ gridTemplateColumns: `repeat(${buckets.length}, 1fr)` }">
             <span v-for="tick in axisTicks" :key="tick.i" :style="{ gridColumn: tick.i + 1 }">{{ tick.label }}</span>
           </div>
-          <div v-if="hovered !== null" class="tip" :style="{ left: `${((hovered + 0.5) / buckets.length) * 100}%` }">
+          <div v-if="hovered !== null" class="tip" :style="{ '--at': `${((hovered + 0.5) / buckets.length) * 100}%` }">
             <strong>{{ bucketLabel(buckets[hovered].start) }}</strong>
             <span>{{ buckets[hovered].total }} in all</span>
             <span class="muted">
@@ -491,15 +491,16 @@ h2 {
 .tip {
   position: absolute;
   top: -6px;
-  transform: translate(-50%, -100%);
+  left: var(--at);
+  /* Shifted left by the same share of its own width, so it never leaves the chart. */
+  transform: translate(calc(var(--at) * -1), -100%);
   display: flex;
   flex-direction: column;
   gap: 2px;
   padding: 6px 10px;
   border: 1px solid var(--border-strong);
   border-radius: 4px;
-  background: var(--bg-raised);
-  backdrop-filter: blur(10px);
+  background: linear-gradient(var(--bg-raised), var(--bg-raised)), var(--void);
   font-size: 12.5px;
   white-space: nowrap;
   pointer-events: none;
