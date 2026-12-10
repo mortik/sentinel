@@ -66,7 +66,7 @@ watch(
 );
 
 const googleConnected = ref(false);
-const hasCalendar = computed(() => googleConnected.value || !!props.config.calendarUrl?.trim());
+const hasCalendar = computed(() => googleConnected.value || props.config.calendars.some((c) => c.url.trim()));
 const calendar = cached<{ events: CalendarEvent[]; error: string | null }>(() => "calendar", { events: [], error: null });
 const loading = ref(false);
 const error = ref<string | null>(null);
@@ -334,6 +334,9 @@ const now = ref(Date.now());
 const clock = setInterval(() => (now.value = Date.now()), 30_000);
 const MIN_FREE_MINUTES = 30;
 const EVENT_KIND: Record<CalendarEvent["kind"], string> = { event: "Event", meeting: "Meeting", task: "Task", focus: "Focus time" };
+const severalCalendars = computed(() => new Set(calendar.value.events.map((e) => e.calendar)).size > 1);
+const eventMeta = (e: CalendarEvent) =>
+  [e.location?.startsWith("http") ? null : e.location, severalCalendars.value ? e.calendar : null].filter(Boolean).join(" · ");
 const hhmm = (iso: string | number) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const minutesUntil = (t: number) => Math.round((t - now.value) / 60_000);
 const span = (m: number) => (m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}` : `${m} min`);
@@ -599,7 +602,10 @@ async function load() {
           "calendar",
           api
             .calendarToday()
-            .then((events) => (calendar.value = { events, error: null }))
+            .then(({ events, errors }) => {
+              const failed = errors.length > 0 && !events.length;
+              calendar.value = { events: failed ? calendar.value.events : events, error: errors.join("\n") || null };
+            })
             .catch((e) => (calendar.value = { events: calendar.value.events, error: String(e) })),
         )
       : null,
@@ -945,7 +951,7 @@ onUnmounted(() => {
               <span class="spacer" />
               <span class="muted small hint">{{ new Date(now).toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" }) }}</span>
             </header>
-            <p v-if="calendar.error" class="error view-error">{{ calendar.error }}</p>
+            <p v-if="calendar.error" class="error view-error calendar-error">{{ calendar.error }}</p>
             <div class="today-banner">
               <span v-if="today.current">
                 <strong>Now:</strong> {{ today.current.title }} · until {{ hhmm(today.current.end) }}
@@ -964,14 +970,14 @@ onUnmounted(() => {
             <ul v-if="calendar.events.length">
               <li
                 v-for="e in calendar.events"
-                :key="e.start + e.title"
+                :key="e.start + e.end + e.title"
                 class="event"
                 :class="{ past: !e.allDay && Date.parse(e.end) <= now, live: today.current === e }"
               >
                 <span class="mono event-time">{{ e.allDay ? "all day" : `${hhmm(e.start)}–${hhmm(e.end)}` }}</span>
                 <span class="event-title">
                   {{ e.title }}
-                  <span v-if="e.location && !e.location.startsWith('http')" class="muted small"> · {{ e.location }}</span>
+                  <span v-if="eventMeta(e)" class="muted small event-meta">{{ eventMeta(e) }}</span>
                 </span>
                 <span v-if="e.kind" class="badge" :class="{ info: e.kind === 'task' }">{{ EVENT_KIND[e.kind] }}</span>
                 <button v-if="e.link && !(Date.parse(e.end) <= now)" class="more nowrap" @click="openUrl(e.link)">Join</button>
@@ -1801,6 +1807,15 @@ ul {
   flex: none;
   width: 92px;
   font-size: 13px;
+}
+
+.calendar-error {
+  white-space: pre-line;
+}
+
+.event-meta {
+  display: block;
+  overflow-wrap: anywhere;
 }
 
 .event-title {

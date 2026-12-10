@@ -660,12 +660,19 @@ async function save() {
         </p>
       </template>
       <p v-if="googleError" class="error">{{ googleError }}</p>
-      <h3>Or an iCal address</h3>
-      <label>
-        iCal address
-        <input v-model="draft.calendarUrl" type="password" placeholder="https://…/basic.ics" autocomplete="off" />
-      </label>
-      <p class="muted small">Used when Google Calendar is not connected: any calendar's secret iCal (ICS) address.</p>
+      <h3>iCal calendars</h3>
+      <p class="muted small">
+        Any calendar's secret iCal (ICS) address. Their events show next to each other, along with Google Calendar's when it is
+        connected. The name is optional.
+      </p>
+      <div v-for="(c, i) in draft.calendars" :key="i" class="row calendar-row">
+        <input v-model="c.name" class="calendar-name" placeholder="Name" aria-label="Calendar name" />
+        <input v-model="c.url" class="grow" type="password" placeholder="https://…/basic.ics" aria-label="iCal address" autocomplete="off" />
+        <button @click="draft.calendars.splice(i, 1)">Remove</button>
+      </div>
+      <div class="row">
+        <button @click="draft.calendars.push({ name: '', url: '' })">+ Add calendar</button>
+      </div>
     </section>
 
     <section v-if="page === 'telegram'" class="card panel">
@@ -1503,6 +1510,11 @@ label.check {
 
 .login code {
   user-select: all;
+}
+
+.calendar-row .calendar-name {
+  flex: none;
+  width: 180px;
 }
 
 .themes {

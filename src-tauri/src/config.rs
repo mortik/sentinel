@@ -16,7 +16,10 @@ pub struct Config {
     /// What the Dependabot page asks Claude to run on a repo's update queue.
     pub dependabot_command: String,
     pub telegram: TelegramConfig,
-    /// A calendar's secret iCal address for the dashboard's Today card.
+    /// iCal feeds the dashboard's Today card reads, besides Google Calendar.
+    pub calendars: Vec<CalendarFeed>,
+    /// The one feed older versions had; `load` moves it into `calendars`.
+    #[serde(skip_serializing)]
     pub calendar_url: String,
     /// Local time, `HH:MM`, until which the Today card counts free time.
     pub workday_end: String,
@@ -30,6 +33,15 @@ pub struct Config {
     pub targets: Vec<Target>,
     pub inputs: Vec<Input>,
     pub schedules: Vec<Schedule>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct CalendarFeed {
+    /// Shown on its events; empty = the name the feed gives itself.
+    pub name: String,
+    /// The calendar's secret iCal address.
+    pub url: String,
 }
 
 /// A Claude run that starts on its own at set times.
@@ -97,6 +109,7 @@ impl Default for Config {
             terminal: String::new(),
             dependabot_command: "/deps".into(),
             telegram: TelegramConfig::default(),
+            calendars: Vec::new(),
             calendar_url: String::new(),
             workday_end: "18:00".into(),
             google_client_id: String::new(),
@@ -567,7 +580,18 @@ pub fn load(path: &Path) -> Config {
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default();
     fill_preset_mappings(&mut cfg);
+    move_calendar_url(&mut cfg);
     cfg
+}
+
+fn move_calendar_url(cfg: &mut Config) {
+    let url = std::mem::take(&mut cfg.calendar_url);
+    if !url.trim().is_empty() && !cfg.calendars.iter().any(|c| c.url == url) {
+        cfg.calendars.push(CalendarFeed {
+            name: String::new(),
+            url,
+        });
+    }
 }
 
 /// Feedback inputs saved before feeds had these mappings get the ones their
@@ -608,6 +632,19 @@ pub fn save(path: &Path, config: &Config) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_single_calendar_address_becomes_a_feed() {
+        let mut cfg: Config =
+            serde_json::from_str(r#"{"calendarUrl":"https://example.com/a.ics"}"#).unwrap();
+        move_calendar_url(&mut cfg);
+        assert_eq!(cfg.calendars[0].url, "https://example.com/a.ics");
+        let saved = serde_json::to_string(&cfg).unwrap();
+        assert!(!saved.contains("calendarUrl"));
+        let mut again: Config = serde_json::from_str(&saved).unwrap();
+        move_calendar_url(&mut again);
+        assert_eq!(again.calendars.len(), 1);
+    }
 
     #[test]
     fn feedback_inputs_get_their_preset_mappings() {

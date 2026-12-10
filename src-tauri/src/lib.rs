@@ -87,13 +87,14 @@ async fn sector_stats(
     Ok(out)
 }
 
-/// Today's events: from Google Calendar once connected, else from the iCal address.
+/// Today's events from Google Calendar, if connected, and every iCal feed.
 #[tauri::command]
-async fn calendar_today(state: State<'_, Shared>) -> CmdResult<Vec<calendar::Event>> {
+async fn calendar_today(state: State<'_, Shared>) -> CmdResult<calendar::Today> {
     let cfg = state.config();
     let http = reqwest::Client::new();
+    let mut out = calendar::Today::default();
     if let Some(session) = google::session(&state.data_dir) {
-        return google::today(
+        match google::today(
             &http,
             &session,
             &cfg.google_client_id,
@@ -101,12 +102,28 @@ async fn calendar_today(state: State<'_, Shared>) -> CmdResult<Vec<calendar::Eve
             &cfg.google_calendars,
         )
         .await
-        .map_err(err);
+        {
+            Ok(google) => out = google,
+            Err(e) => out.errors.push(err(e)),
+        }
     }
-    if cfg.calendar_url.trim().is_empty() {
-        return Ok(Vec::new());
+    for (i, feed) in cfg.calendars.iter().enumerate() {
+        if feed.url.trim().is_empty() {
+            continue;
+        }
+        match calendar::today(&http, feed).await {
+            Ok(events) => calendar::merge(&mut out.events, events),
+            Err(e) => {
+                let name = match feed.name.trim() {
+                    "" => format!("Calendar {}", i + 1),
+                    name => name.to_string(),
+                };
+                out.errors.push(format!("{name}: {}", err(e)));
+            }
+        }
     }
-    calendar::today(&http, &cfg.calendar_url).await.map_err(err)
+    calendar::sort(&mut out.events);
+    Ok(out)
 }
 
 /// A sector's header picture as a data URL, so it can come from anywhere on

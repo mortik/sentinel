@@ -67,7 +67,7 @@ export interface Config {
   terminal: string;
   dependabotCommand: string;
   telegram: TelegramConfig;
-  calendarUrl: string;
+  calendars: { name: string; url: string }[];
   workdayEnd: string;
   googleClientId: string;
   googleClientSecret: string;
@@ -242,6 +242,7 @@ export interface CalendarEvent {
   allDay: boolean;
   location: string | null;
   link: string | null;
+  calendar: string;
 }
 
 export interface LocalBranch {
@@ -461,7 +462,7 @@ export const api = {
   getViewer: () => invoke<string>("get_viewer"),
   githubStatus: () => invoke<GithubStatus>("github_status"),
   getOverview: (targetId: string) => invoke<Overview>("get_overview", { targetId }),
-  calendarToday: () => invoke<CalendarEvent[]>("calendar_today"),
+  calendarToday: () => invoke<{ events: CalendarEvent[]; errors: string[] }>("calendar_today"),
   pickImage: () => invoke<string | null>("pick_image"),
   pickFolder: (title: string) => invoke<string | null>("pick_folder", { title }),
   headerImage: (targetId: string) => invoke<string | null>("header_image", { targetId }),

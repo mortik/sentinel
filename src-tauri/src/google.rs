@@ -395,6 +395,7 @@ fn to_event(e: &Value) -> Option<Event> {
             .filter(|l| !l.trim().is_empty())
             .map(String::from),
         link,
+        calendar: String::new(),
     })
 }
 
@@ -405,7 +406,7 @@ pub async fn today(
     client_id: &str,
     client_secret: &str,
     calendar_ids: &[String],
-) -> Result<Vec<Event>> {
+) -> Result<calendar::Today> {
     let ids: Vec<String> = if calendar_ids.is_empty() {
         vec!["primary".into()]
     } else {
@@ -415,7 +416,10 @@ pub async fn today(
         && cached_ids == &ids
         && at.elapsed().as_secs() < CACHE_SECS
     {
-        return Ok(events.clone());
+        return Ok(calendar::Today {
+            events: events.clone(),
+            errors: Vec::new(),
+        });
     }
     let token = access_token(http, s, client_id, client_secret).await?;
     let now = Local::now();
@@ -424,41 +428,54 @@ pub async fn today(
         .earliest()
         .unwrap_or(now);
     let to = from + Duration::days(1);
-    let mut events: Vec<Event> = Vec::new();
+    let mut out = calendar::Today::default();
     for id in &ids {
-        let res: Value = http
-            .get(format!("{API}/calendars/{}/events", urlencode(id)))
-            .query(&[
-                ("timeMin", from.to_rfc3339()),
-                ("timeMax", to.to_rfc3339()),
-                ("singleEvents", "true".into()),
-                ("orderBy", "startTime".into()),
-                ("maxResults", "100".into()),
-            ])
-            .bearer_auth(&token)
-            .send()
-            .await?
-            .error_for_status()
-            .with_context(|| format!("reading calendar {id}"))?
-            .json()
-            .await?;
-        for e in res["items"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(to_event)
-        {
-            if !events
-                .iter()
-                .any(|x| x.title == e.title && x.start == e.start)
-            {
-                events.push(e);
-            }
+        match calendar_events(http, &token, id, from, to).await {
+            Ok(events) => calendar::merge(&mut out.events, events),
+            Err(e) => out.errors.push(format!("{e:#}")),
         }
     }
-    events.sort_by(|a, b| (!a.all_day, &a.start).cmp(&(!b.all_day, &b.start)));
-    *EVENTS.lock().unwrap() = Some((Instant::now(), ids, events.clone()));
-    Ok(events)
+    calendar::sort(&mut out.events);
+    if out.errors.is_empty() {
+        *EVENTS.lock().unwrap() = Some((Instant::now(), ids, out.events.clone()));
+    }
+    Ok(out)
+}
+
+async fn calendar_events(
+    http: &reqwest::Client,
+    token: &str,
+    id: &str,
+    from: DateTime<Local>,
+    to: DateTime<Local>,
+) -> Result<Vec<Event>> {
+    let res: Value = http
+        .get(format!("{API}/calendars/{}/events", urlencode(id)))
+        .query(&[
+            ("timeMin", from.to_rfc3339()),
+            ("timeMax", to.to_rfc3339()),
+            ("singleEvents", "true".into()),
+            ("orderBy", "startTime".into()),
+            ("maxResults", "100".into()),
+        ])
+        .bearer_auth(token)
+        .send()
+        .await?
+        .error_for_status()
+        .with_context(|| format!("reading calendar {id}"))?
+        .json()
+        .await?;
+    let name = res["summary"].as_str().unwrap_or_default();
+    Ok(res["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(to_event)
+        .map(|e| Event {
+            calendar: name.to_string(),
+            ..e
+        })
+        .collect())
 }
 
 fn urlencode(s: &str) -> String {

@@ -1,5 +1,6 @@
-//! Today's events from an iCal feed (a calendar's secret iCal address).
+//! Today's events from iCal feeds (a calendar's secret iCal address).
 
+use crate::config::CalendarFeed;
 use anyhow::{Context, Result};
 use chrono::{DateTime, Duration, Local, NaiveDate, NaiveDateTime, TimeZone, Utc};
 use rrule::{RRuleSet, Tz};
@@ -56,39 +57,86 @@ pub struct Event {
     pub location: Option<String>,
     /// A video-call link found in the event.
     pub link: Option<String>,
+    /// Name of the calendar the event is from.
+    pub calendar: String,
 }
 
-static CACHE: Mutex<Option<(Instant, String, Vec<Event>)>> = Mutex::new(None);
+/// Events of every calendar, with a message for each one that could not be read.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Today {
+    pub events: Vec<Event>,
+    pub errors: Vec<String>,
+}
 
-pub async fn today(http: &reqwest::Client, url: &str) -> Result<Vec<Event>> {
-    if let Some((at, u, events)) = CACHE.lock().unwrap().as_ref()
-        && u == url
-        && at.elapsed().as_secs() < CACHE_SECS
-    {
-        return Ok(events.clone());
+/// Adds `new` to `events`, once per event that is in several calendars.
+pub fn merge(events: &mut Vec<Event>, new: Vec<Event>) {
+    for e in new {
+        match events
+            .iter_mut()
+            .find(|x| x.title == e.title && x.start == e.start && x.end == e.end)
+        {
+            Some(x) => {
+                if x.link.is_none() {
+                    x.link = e.link;
+                }
+            }
+            None => events.push(e),
+        }
     }
-    let url = url.trim();
-    let fetch_url = url
-        .strip_prefix("webcal://")
-        .map(|r| format!("https://{r}"))
-        .unwrap_or_else(|| url.to_string());
-    let body = http
-        .get(&fetch_url)
-        .send()
-        .await
-        .context("fetching the calendar")?
-        .error_for_status()
-        .context("fetching the calendar")?
-        .text()
-        .await?;
+}
+
+pub fn sort(events: &mut [Event]) {
+    events.sort_by(|a, b| (!a.all_day, &a.start).cmp(&(!b.all_day, &b.start)));
+}
+
+static CACHE: Mutex<Option<HashMap<String, (Instant, String)>>> = Mutex::new(None);
+
+pub async fn today(http: &reqwest::Client, feed: &CalendarFeed) -> Result<Vec<Event>> {
+    let body = fetch(http, feed.url.trim()).await?;
     let now = Local::now();
     let day_start = Local
         .from_local_datetime(&now.date_naive().and_hms_opt(0, 0, 0).unwrap())
         .earliest()
         .unwrap_or(now);
-    let events = events_between(&body, day_start, day_start + Duration::days(1));
-    *CACHE.lock().unwrap() = Some((Instant::now(), url.to_string(), events.clone()));
+    let mut events = events_between(&body, day_start, day_start + Duration::days(1));
+    if !feed.name.trim().is_empty() {
+        for e in &mut events {
+            e.calendar = feed.name.trim().to_string();
+        }
+    }
     Ok(events)
+}
+
+async fn fetch(http: &reqwest::Client, url: &str) -> Result<String> {
+    if let Some((at, body)) = CACHE.lock().unwrap().as_ref().and_then(|c| c.get(url))
+        && at.elapsed().as_secs() < CACHE_SECS
+    {
+        return Ok(body.clone());
+    }
+    let fetch_url = url
+        .strip_prefix("webcal://")
+        .map(|r| format!("https://{r}"))
+        .unwrap_or_else(|| url.to_string());
+    // The address is a secret, so errors must not repeat it.
+    let body = async {
+        http.get(&fetch_url)
+            .timeout(std::time::Duration::from_secs(20))
+            .send()
+            .await?
+            .error_for_status()?
+            .text()
+            .await
+    }
+    .await
+    .map_err(reqwest::Error::without_url)
+    .context("fetching the calendar")?;
+    CACHE
+        .lock()
+        .unwrap()
+        .get_or_insert_default()
+        .insert(url.to_string(), (Instant::now(), body.clone()));
+    Ok(body)
 }
 
 #[derive(Default)]
@@ -270,6 +318,12 @@ fn occurrences(
 
 pub fn events_between(ics: &str, from: DateTime<Local>, to: DateTime<Local>) -> Vec<Event> {
     let text = unfold(ics);
+    let calendar = text
+        .lines()
+        .filter_map(parse_line)
+        .find(|(n, _)| n == "X-WR-CALNAME")
+        .map(|(_, p)| unescape(p.value.trim()))
+        .unwrap_or_default();
     let mut vevents: Vec<Vec<(String, Prop)>> = Vec::new();
     let mut current: Option<Vec<(String, Prop)>> = None;
     let mut depth = 0;
@@ -374,11 +428,12 @@ pub fn events_between(ics: &str, from: DateTime<Local>, to: DateTime<Local>) -> 
                     all_day,
                     location: location.clone(),
                     link: link.clone(),
+                    calendar: calendar.clone(),
                 });
             }
         }
     }
-    out.sort_by(|a, b| (!a.all_day, &a.start).cmp(&(!b.all_day, &b.start)));
+    sort(&mut out);
     out
 }
 
@@ -496,6 +551,27 @@ END:VCALENDAR\r
         );
         assert_eq!(meeting_link(&["https://example.com/?to=zoom.us"]), None);
         assert_eq!(meeting_link(&["https://notzoom.us/j/1"]), None);
+    }
+
+    #[test]
+    fn merges_calendars_and_keeps_shared_events_once() {
+        let feed = |name: &str, extra: &str| {
+            let ics = format!(
+                "X-WR-CALNAME:{name}\nBEGIN:VEVENT\nDTSTART:20261209T100000\nDTEND:20261209T103000\nSUMMARY:Sync\n{extra}END:VEVENT\n"
+            );
+            events_between(&ics, local(2026, 12, 9, 0, 0), local(2026, 12, 10, 0, 0))
+        };
+        let mut events = feed("Work", "");
+        merge(&mut events, feed("Private", "URL:https://zoom.us/j/1\n"));
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].calendar, "Work");
+        assert!(events[0].link.is_some());
+        let other = Event {
+            title: "Other".into(),
+            ..events[0].clone()
+        };
+        merge(&mut events, vec![other]);
+        assert_eq!(events.len(), 2);
     }
 
     #[test]
