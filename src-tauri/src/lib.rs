@@ -97,12 +97,21 @@ fn header_image(state: State<'_, Shared>, target_id: Option<String>) -> CmdResul
     use base64::Engine;
     let cfg = state.config();
     let own = target_id
-        .and_then(|id| cfg.targets.iter().find(|t| t.id == id).map(|t| t.header_image.trim().to_string()))
+        .and_then(|id| {
+            cfg.targets
+                .iter()
+                .find(|t| t.id == id)
+                .map(|t| t.header_image.trim().to_string())
+        })
         .unwrap_or_default();
     if own == config::BUILTIN_HEADER {
         return Ok(None);
     }
-    let path = if own.is_empty() { cfg.header_image.trim().to_string() } else { own };
+    let path = if own.is_empty() {
+        cfg.header_image.trim().to_string()
+    } else {
+        own
+    };
     if path.is_empty() {
         return Ok(None);
     }
@@ -157,9 +166,12 @@ async fn pick_image(app: tauri::AppHandle) -> Option<String> {
 async fn pick_folder(app: tauri::AppHandle, title: String) -> Option<String> {
     use tauri_plugin_dialog::DialogExt;
     let (tx, rx) = tokio::sync::oneshot::channel();
-    app.dialog().file().set_title(title).pick_folder(move |dir| {
-        let _ = tx.send(dir);
-    });
+    app.dialog()
+        .file()
+        .set_title(title)
+        .pick_folder(move |dir| {
+            let _ = tx.send(dir);
+        });
     rx.await
         .ok()
         .flatten()
