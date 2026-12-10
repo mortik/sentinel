@@ -20,10 +20,34 @@ const MEETING_HOSTS: &[&str] = &[
     "meet.jit.si",
 ];
 
+#[derive(Debug, Clone, Copy, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum EventKind {
+    Event,
+    Meeting,
+    Task,
+    Focus,
+}
+
+impl EventKind {
+    /// Neither iCal nor the Calendar API marks Google Tasks; they show up as
+    /// private, free, timed entries without guests.
+    pub fn infer(private: bool, free: bool, all_day: bool, guests: usize, call: bool) -> Self {
+        if guests > 1 || call {
+            Self::Meeting
+        } else if private && free && !all_day && guests == 0 {
+            Self::Task
+        } else {
+            Self::Event
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Event {
     pub title: String,
+    pub kind: EventKind,
     pub start: String,
     pub end: String,
     pub all_day: bool,
@@ -293,6 +317,16 @@ pub fn events_between(ics: &str, from: DateTime<Local>, to: DateTime<Local>) -> 
             .filter_map(|n| get(n).map(|p| unescape(&p.value)))
             .collect();
         let link = meeting_link(&texts.iter().map(String::as_str).collect::<Vec<_>>());
+        let is = |name: &str, value: &str| {
+            get(name).is_some_and(|p| p.value.eq_ignore_ascii_case(value))
+        };
+        let kind = EventKind::infer(
+            is("CLASS", "PRIVATE"),
+            is("TRANSP", "TRANSPARENT"),
+            all_day,
+            ev.iter().filter(|(n, _)| n == "ATTENDEE").count(),
+            link.is_some(),
+        );
         for s in starts {
             let e = s + length;
             let overlaps = if length.is_zero() {
@@ -303,6 +337,7 @@ pub fn events_between(ics: &str, from: DateTime<Local>, to: DateTime<Local>) -> 
             if overlaps {
                 out.push(Event {
                     title: title.clone(),
+                    kind,
                     start: s.to_rfc3339(),
                     end: e.to_rfc3339(),
                     all_day,
@@ -394,6 +429,24 @@ END:VCALENDAR\r
         );
         assert_eq!(e[2].location.as_deref(), Some("Room 4"));
         assert_eq!(e[2].end, local(2026, 12, 9, 15, 30).to_rfc3339());
+    }
+
+    #[test]
+    fn labels_tasks_meetings_and_events() {
+        let kind = |props: &str| {
+            let ics = format!(
+                "BEGIN:VEVENT\nDTSTART:20261209T100000\nDTEND:20261209T103000\n{props}\nEND:VEVENT\n"
+            );
+            events_between(&ics, local(2026, 12, 9, 0, 0), local(2026, 12, 10, 0, 0))[0].kind
+        };
+        assert_eq!(kind("CLASS:PRIVATE\nTRANSP:TRANSPARENT"), EventKind::Task);
+        assert_eq!(kind("TRANSP:TRANSPARENT"), EventKind::Event);
+        assert_eq!(kind("CLASS:PRIVATE\nTRANSP:OPAQUE"), EventKind::Event);
+        assert_eq!(
+            kind("ATTENDEE:mailto:a@example.com\nATTENDEE:mailto:b@example.com"),
+            EventKind::Meeting
+        );
+        assert_eq!(kind("URL:https://zoom.us/j/1"), EventKind::Meeting);
     }
 
     #[test]

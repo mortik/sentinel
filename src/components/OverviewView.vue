@@ -305,6 +305,7 @@ const MERGED: Record<MergedPr["status"], { cls: string; text: string; title: str
 const now = ref(Date.now());
 const clock = setInterval(() => (now.value = Date.now()), 30_000);
 const MIN_FREE_MINUTES = 30;
+const EVENT_KIND: Record<CalendarEvent["kind"], string> = { event: "Event", meeting: "Meeting", task: "Task", focus: "Focus time" };
 const hhmm = (iso: string | number) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const minutesUntil = (t: number) => Math.round((t - now.value) / 60_000);
 const span = (m: number) => (m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}` : `${m} min`);
@@ -943,6 +944,7 @@ onUnmounted(() => {
                   {{ e.title }}
                   <span v-if="e.location && !e.location.startsWith('http')" class="muted small"> · {{ e.location }}</span>
                 </span>
+                <span v-if="e.kind" class="badge" :class="{ info: e.kind === 'task' }">{{ EVENT_KIND[e.kind] }}</span>
                 <button v-if="e.link && !(Date.parse(e.end) <= now)" class="more nowrap" @click="openUrl(e.link)">Join</button>
               </li>
             </ul>

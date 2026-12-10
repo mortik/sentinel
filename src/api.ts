@@ -236,6 +236,7 @@ export interface Item {
 
 export interface CalendarEvent {
   title: string;
+  kind: "event" | "meeting" | "task" | "focus";
   start: string;
   end: string;
   allDay: boolean;

@@ -1,7 +1,7 @@
 //! Google Calendar through the Calendar API: a loopback OAuth sign-in with
 //! PKCE, read-only access, and today's events from the chosen calendars.
 
-use crate::calendar::Event;
+use crate::calendar::{Event, EventKind};
 use anyhow::{Context, Result, anyhow, bail};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::{DateTime, Duration, Local, NaiveDate, TimeZone};
@@ -365,7 +365,19 @@ fn to_event(e: &Value) -> Option<Event> {
             .and_then(|p| p["uri"].as_str())
             .map(String::from)
     });
+    let kind = if e["eventType"].as_str() == Some("focusTime") {
+        EventKind::Focus
+    } else {
+        EventKind::infer(
+            e["visibility"].as_str() == Some("private"),
+            e["transparency"].as_str() == Some("transparent"),
+            all_day,
+            e["attendees"].as_array().map_or(0, Vec::len),
+            link.is_some(),
+        )
+    };
     Some(Event {
+        kind,
         title: e["summary"].as_str().unwrap_or("(no title)").to_string(),
         start: start.to_rfc3339(),
         end: end.to_rfc3339(),
@@ -483,6 +495,10 @@ mod tests {
             Some("https://meet.google.com/abc-defg-hij")
         );
         assert!(!e.all_day);
+        assert_eq!(e.kind, EventKind::Meeting);
+        let focus =
+            json!({ "eventType": "focusTime", "start": { "dateTime": "2026-12-09T10:00:00Z" } });
+        assert_eq!(to_event(&focus).unwrap().kind, EventKind::Focus);
         let declined = json!({ "summary": "x", "start": { "dateTime": "2026-12-09T10:00:00Z" }, "attendees": [{ "self": true, "responseStatus": "declined" }] });
         assert!(to_event(&declined).is_none());
         assert!(
