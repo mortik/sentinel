@@ -1,5 +1,83 @@
 # Changelog
 
+## [1.0.0](https://github.com/sentinel-hud/sentinel/compare/v0.2.0...v1.0.0) (2026-12-10)
+
+
+### ⚠ BREAKING CHANGES
+
+* stop notifying whenever one of your PRs' checks finish green
+
+### Features
+
+* a sector can use the built-in header scene while a global picture is set ([4de37af](https://github.com/sentinel-hud/sentinel/commit/4de37affcb2b4295d4d8b4e9cb8036301da01318))
+* animated first load and a scan line on refreshing cards ([35973b4](https://github.com/sentinel-hud/sentinel/commit/35973b4a264a9717bf1c9586d3f31562ea839e8c))
+* bell on a PR notifies once its checks finish green ([d16a78d](https://github.com/sentinel-hud/sentinel/commit/d16a78d4814f67d2506ba396e2d379d127991105))
+* check the sector's Claude login before a run ([ac298ec](https://github.com/sentinel-hud/sentinel/commit/ac298ec1f5acf4b230e1a996c57becfe2d41044f))
+* choose local checkout and worktree folders with a folder picker ([070bf90](https://github.com/sentinel-hud/sentinel/commit/070bf9083c5d8290dba6b5918b5276d328ad7a4a))
+* choose the header image with a file picker ([fe8afdc](https://github.com/sentinel-hud/sentinel/commit/fe8afdc990fa9752e4f59a4b2e75c83a4963de42))
+* Claude runs and dependency bumps on the sector dashboard ([5beff62](https://github.com/sentinel-hud/sentinel/commit/5beff62f7e63d1f4ca20c00ff802abc8b6e1c930))
+* Claude runs from inbox items get the whole discussion as context ([f867699](https://github.com/sentinel-hud/sentinel/commit/f8676992d308fd6653cac74a6280057d38a8030f))
+* dashboard cards get their own colour and icon, plus a Daylight theme ([ce85b8c](https://github.com/sentinel-hud/sentinel/commit/ce85b8c149b8f85a578d0416f7f53c539a081e08))
+* dashboard cards open full screen and can be resized ([9186f6a](https://github.com/sentinel-hud/sentinel/commit/9186f6aadcbc3de9d363813e478d02a8d05e0635))
+* dashboard header can show your own picture ([6bcd105](https://github.com/sentinel-hud/sentinel/commit/6bcd105135a8eeb22798cd741fda9950e758a0d9))
+* dashboard rows show a repo badge and keep their actions visible ([1f88bf8](https://github.com/sentinel-hud/sentinel/commit/1f88bf8bca33a34ac5dba3a2d4dc7098bc2e272b))
+* each sector can have its own header image ([04757f8](https://github.com/sentinel-hud/sentinel/commit/04757f858e43ed82a23ad0972c983518492f427b))
+* feeds track the source's status and mark resolved items done ([8f32b6c](https://github.com/sentinel-hud/sentinel/commit/8f32b6cbf480058f1cc8f3c2ac33b57be471fb65))
+* find an issue's Claude session in a checkout's worktrees, even when started elsewhere ([2c66b9c](https://github.com/sentinel-hud/sentinel/commit/2c66b9c1107b6e973da1fbce1219e5884d2064b5))
+* inbox cards on the sector dashboard ([4c30e59](https://github.com/sentinel-hud/sentinel/commit/4c30e593ab48f2ac4dcc078603c348871411a06b))
+* inline buttons on Telegram messages ([0c6f005](https://github.com/sentinel-hud/sentinel/commit/0c6f0053fce878594070aa94dbe64fcd6eba3a64))
+* list PRs to re-review after new commits or replies ([93c9c01](https://github.com/sentinel-hud/sentinel/commit/93c9c013fc569809a010ec9e54f0c2e24dffc173))
+* local repos card shows unpushed work and cleans up gone branches ([6a7712b](https://github.com/sentinel-hud/sentinel/commit/6a7712b6163ed2beac4e7cda007d75c68b6d07a6))
+* mark your PRs that are ready to merge or have a conflict ([c74302e](https://github.com/sentinel-hud/sentinel/commit/c74302efe9548b6322dd193ac9c4d198599760fc))
+* milestones and epics cards on the sector dashboard ([86cc397](https://github.com/sentinel-hud/sentinel/commit/86cc3972e3fa164707684eaa7b50ea9038177625))
+* narrow icon bar replaces the side nav, with ⌘1–⌘9 for sectors ([e59fe04](https://github.com/sentinel-hud/sentinel/commit/e59fe04ffb603ab7c97883d0a32beea578daecf8))
+* notify on the desktop and Telegram only while you are away ([628cdeb](https://github.com/sentinel-hud/sentinel/commit/628cdeb179ab75d5e5d9cb5a6f84530c76871687))
+* notify when a run needs approval, with /allow on Telegram ([744e2d5](https://github.com/sentinel-hud/sentinel/commit/744e2d542d902d4848885c24eef807ddae5ccb53))
+* notify when your PRs' checks finish green ([f13a330](https://github.com/sentinel-hud/sentinel/commit/f13a3301c5ca894d803b88b07cedf3337f47de0b))
+* Now strip on the sector dashboard lists what needs you ([4b927eb](https://github.com/sentinel-hud/sentinel/commit/4b927ebf5c4e120c4398dae71796f49bcd8bd1dd))
+* one-click Fix CI, Address review and Review on dashboard rows ([7405c99](https://github.com/sentinel-hud/sentinel/commit/7405c99697b549d6113406f4b7eeea57d72861c5))
+* pause inputs whose credentials are rejected and say how to fix them ([e996b2d](https://github.com/sentinel-hud/sentinel/commit/e996b2d6d74899c6b49e973e6b9a34079c1e88cb))
+* per-sector stats page with your activity over 7, 30 or 90 days ([1ffd986](https://github.com/sentinel-hud/sentinel/commit/1ffd9863bcf8a388e039e4f8c827be5ef5ebd2fc))
+* pick up a new GitHub token on 401 and explain auth failures ([c327f16](https://github.com/sentinel-hud/sentinel/commit/c327f166d5e99700d15308138eebd98eb18262d0))
+* reopen an item's open run or terminal session instead of starting over ([66c0d0b](https://github.com/sentinel-hud/sentinel/commit/66c0d0bb9912a34778ce96665ebbdf63fa2c00a1))
+* scheduled Claude runs with summary templates and Telegram delivery ([8b79045](https://github.com/sentinel-hud/sentinel/commit/8b79045651cbf1408d76e8006b264553644e1f54))
+* sci-fi space header on the sector dashboard ([790586b](https://github.com/sentinel-hud/sentinel/commit/790586bc0375eba0db45d9ef9221acbfc958b975))
+* sector dashboard keeps cards in two fixed columns ([f7a4d08](https://github.com/sentinel-hud/sentinel/commit/f7a4d0800f2bfab172bb5f7ecd0ac91935c66a2e))
+* settings split into pages with a sidebar, sectors into tabs ([3689cc5](https://github.com/sentinel-hud/sentinel/commit/3689cc59ba9713a7f124116e934919e9c1850a12))
+* show auto-merge and merge queue state on pull requests ([cd75568](https://github.com/sentinel-hud/sentinel/commit/cd75568060f773347915cc2a678b8c37e1dd3bdb))
+* show GitHub sign-in, scopes and rate limit in Settings ([a4a8bf6](https://github.com/sentinel-hud/sentinel/commit/a4a8bf66b2c99d2be8079f82ba9b6b7a345a7bd2))
+* show your recent merges with the CI on the default branch ([351f63e](https://github.com/sentinel-hud/sentinel/commit/351f63e281f1e3773f1695f9d9c422bd02b6399e))
+* stats page shows the radar while loading and scan lines while refreshing ([0639fb2](https://github.com/sentinel-hud/sentinel/commit/0639fb284010b24d47ccc8538bead6a65d0bc96b))
+* stop notifying whenever one of your PRs' checks finish green ([126d7c0](https://github.com/sentinel-hud/sentinel/commit/126d7c0175f7e68dd84af9e9401bd179e4cd544a))
+* switch sectors from tabs in the dashboard header ([c522fa7](https://github.com/sentinel-hud/sentinel/commit/c522fa7c4d8b7ee804fad2e5bdfdf34c9ebb9054))
+* terminal buttons name the configured terminal app ([91e6c61](https://github.com/sentinel-hud/sentinel/commit/91e6c6115870d31bcc664ae7e064ca269a0a865a))
+* Today card labels each entry as event, meeting, task or focus time ([b8dabb7](https://github.com/sentinel-hud/sentinel/commit/b8dabb7eb59a39bfb22797a5649bbfcfa6416b5f))
+* Today card reads Google Calendar through the Calendar API ([df12304](https://github.com/sentinel-hud/sentinel/commit/df123043cfe214b67567eafeb9703e0abd50367e))
+* Today card with events from an iCal calendar ([3fa5002](https://github.com/sentinel-hud/sentinel/commit/3fa50020de12fc19e1949e03112aac2640e1c164))
+
+
+### Bug Fixes
+
+* Claude dialog opens in view, and the Claude button picks up an item's open run or session ([b6acd17](https://github.com/sentinel-hud/sentinel/commit/b6acd1736ef5554219738573ee31024c13a796c1))
+* clear the GitHub banner after a good scan and show scan errors ([c0c5935](https://github.com/sentinel-hud/sentinel/commit/c0c5935c0470825a5e8691538b03ac5c4e2817be))
+* clippy type-complexity error and repository URL ([#5](https://github.com/sentinel-hud/sentinel/issues/5)) ([b7cf645](https://github.com/sentinel-hud/sentinel/commit/b7cf645e8cb956c8dfda163f520ad1656115d073))
+* dashboard drops week-old blocked runs and wraps local repo headers ([8837fab](https://github.com/sentinel-hud/sentinel/commit/8837fab8426d74c8311e2ac1ce35a476a2577e05))
+* dashboard header content spans the full width again ([9ab5353](https://github.com/sentinel-hud/sentinel/commit/9ab53536ac96ffbbca3b30889fb0732256e3c3a4))
+* keep toggle labels from selecting text and centre the inbox actions ([a6936cb](https://github.com/sentinel-hud/sentinel/commit/a6936cbf1506bc1666a8fc0ffe543369cc406f6a))
+* one GitHub notice on the dashboard, and a rate limit reads as a pause, not a lost link ([2b62177](https://github.com/sentinel-hud/sentinel/commit/2b62177cadddcc62149aa10dae2327fe011e92e6))
+* point an unlinked sector at AppSignal and give empty deploys context ([fce7db4](https://github.com/sentinel-hud/sentinel/commit/fce7db42a62fe859084fe604a1abd07c44a35885))
+* recognise GitHub's RATE_LIMIT GraphQL error and back off until reset ([05cb7e7](https://github.com/sentinel-hud/sentinel/commit/05cb7e722b39d334bfd4a52131bf71ea3ce8242a))
+* resuming in Orca shows the open terminal and brings Orca to the front ([b005762](https://github.com/sentinel-hud/sentinel/commit/b00576251ffd73c780c3f83ec97d02895b71d14d))
+* route GitHub git traffic over HTTPS with the Sentinel token ([860d61b](https://github.com/sentinel-hud/sentinel/commit/860d61b5e9d058d24f50b13cb4b6bbb511794eef))
+* sync package-lock.json to 0.2.0 ([d94c799](https://github.com/sentinel-hud/sentinel/commit/d94c79997017db123176599983d69df37121346b))
+* Telegram only notifies once you are away from the computer, desktop notifications before that ([720886a](https://github.com/sentinel-hud/sentinel/commit/720886a00fde6d0d9b366a270161f3e76d634932))
+* treat a worktree that is already gone as a notice, not an error ([ea7a5b6](https://github.com/sentinel-hud/sentinel/commit/ea7a5b6455aef0891cf19289bd6e1b0851ed4695))
+
+
+### Reverts
+
+* drop per-card colours and icons from the dashboard ([cc9654d](https://github.com/sentinel-hud/sentinel/commit/cc9654d1f24d437b18e74458945dc134adb0fe32))
+
 ## [0.2.0](https://github.com/mortik/sentinel/compare/v0.1.0...v0.2.0) (2026-12-02)
 
 
