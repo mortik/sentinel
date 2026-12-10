@@ -5,6 +5,7 @@ mod config;
 mod db;
 mod github;
 mod google;
+mod idle;
 mod inputs;
 mod local;
 mod poller;

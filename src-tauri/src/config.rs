@@ -252,12 +252,26 @@ impl Default for FeedConfig {
     }
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct TelegramConfig {
     pub enabled: bool,
     pub bot_token: String,
     pub allowed_chat_ids: Vec<i64>,
+    /// Minutes without keyboard or mouse input after which notifications go to
+    /// Telegram; before that you are at the computer and get desktop ones.
+    pub idle_minutes: u32,
+}
+
+impl Default for TelegramConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            bot_token: String::new(),
+            allowed_chat_ids: Vec::new(),
+            idle_minutes: 5,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

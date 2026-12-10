@@ -5,6 +5,7 @@ export interface TelegramConfig {
   enabled: boolean;
   botToken: string;
   allowedChatIds: number[];
+  idleMinutes: number;
 }
 
 export interface Target {

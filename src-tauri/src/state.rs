@@ -158,10 +158,24 @@ impl AppState {
         self.focused.store(focused, Ordering::Relaxed);
     }
 
-    /// Desktop and Telegram notifications are for when you are not looking at
-    /// Sentinel; while its window has focus, the app itself shows what is new.
+    /// Notifications are for when you are not looking at Sentinel; while its
+    /// window has focus, the app itself shows what is new.
     pub fn is_away(&self) -> bool {
         !self.focused.load(Ordering::Relaxed)
+    }
+
+    /// Telegram is for when you are away from the computer: Sentinel is in the
+    /// background and there was no keyboard or mouse input for the configured
+    /// minutes (which also covers a locked screen). Where idle time can't be
+    /// read, an unfocused window counts as away.
+    pub async fn is_idle(&self) -> bool {
+        if !self.is_away() {
+            return false;
+        }
+        let minutes = u64::from(self.config().telegram.idle_minutes.max(1));
+        crate::idle::seconds()
+            .await
+            .is_none_or(|secs| secs >= minutes * 60)
     }
 
     pub fn notify(&self, title: &str, body: &str) {

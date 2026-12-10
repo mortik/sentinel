@@ -689,6 +689,15 @@ async function save() {
           />
         </label>
       </div>
+      <label class="idle">
+        Away after (minutes without input)
+        <input v-model.number="draft.telegram.idleMinutes" type="number" min="1" />
+      </label>
+      <p class="muted small">
+        While Sentinel is in front you get no notifications. In the background you get desktop notifications as long as you
+        are using the computer; after this many minutes without keyboard or mouse input, or with the screen locked, they go
+        to Telegram instead. Replies to runs you started from Telegram always go there.
+      </p>
       <div v-if="draft.telegram.enabled && statuses.telegram" class="status" :class="{ bad: !statuses.telegram.ok }">
         <span v-if="statuses.telegram.needsAuth" class="badge bad">paused</span>
         <span v-else class="dot" />
@@ -1342,6 +1351,10 @@ async function save() {
   flex-direction: column;
   gap: 16px;
   max-width: 920px;
+}
+
+.idle {
+  max-width: 280px;
 }
 
 .page-body {

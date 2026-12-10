@@ -47,7 +47,7 @@ Instead of the generic unassigned list, a target can define **open issue views**
 
 The project status is filtered in the app, on up to 100 search results, because GitHub search cannot filter on it. Project views need a token with `read:project`.
 
-It refreshes on every poll (default 60 s). A desktop and Telegram notification goes out only for a new review request, a new unanswered mention or a newly assigned issue, and for a PR whose bell you turned on, once its checks finish green. The bell shows on PRs with running or failing checks, on the dashboard and the Dependabot page; it turns itself off after notifying, or when the PR is merged or closed.
+It refreshes on every poll (default 60 s). A desktop and Telegram notification goes out only for a new review request, a new unanswered mention or a newly assigned issue, and for a PR whose bell you turned on, once its checks finish green. None goes out while Sentinel is in front. In the background you get desktop notifications while you are using the computer, and Telegram messages once there was no keyboard or mouse input for a few minutes (5 by default, Settings → Telegram) or the screen is locked; on systems where Sentinel can't read the idle time, Telegram gets them whenever Sentinel is in the background. The bell shows on PRs with running or failing checks, on the dashboard and the Dependabot page; it turns itself off after notifying, or when the PR is merged or closed.
 
 ## Claude runs
 
