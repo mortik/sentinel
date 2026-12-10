@@ -128,6 +128,11 @@ function toggleGoogleCalendar(id: string) {
 
 onMounted(loadGoogle);
 
+async function pickFolder<K extends string>(into: Record<K, string>, key: K, title: string) {
+  const path = await api.pickFolder(title);
+  if (path) into[key] = path;
+}
+
 async function pickHeaderImage(into: { headerImage: string }) {
   const path = await api.pickImage();
   if (path) into.headerImage = path;
@@ -1121,12 +1126,16 @@ async function save() {
         <div class="row">
           <code class="repo-name">{{ repo }}</code>
           <input v-model="co.path" class="grow" placeholder="~/dev/repo" />
+          <button @click="pickFolder(co, 'path', `Choose the checkout of ${repo}`)">Choose…</button>
           <button class="danger" @click="delete t.repoPaths[repo]">Remove</button>
         </div>
         <div class="cols">
           <label>
             Worktree folder
-            <input v-model="co.worktreeDir" placeholder="auto: where its worktrees live, else .worktrees/" />
+            <span class="row">
+              <input v-model="co.worktreeDir" class="grow" placeholder="auto: where its worktrees live, else .worktrees/" />
+              <button @click.prevent="pickFolder(co, 'worktreeDir', `Choose where worktrees of ${repo} go`)">Choose…</button>
+            </span>
           </label>
           <label>
             Setup command
@@ -1141,6 +1150,7 @@ async function save() {
       <div class="row">
         <input v-model="repoDraft(t).repo" placeholder="owner/repo" class="repo-name" />
         <input v-model="repoDraft(t).path" placeholder="~/dev/repo" class="grow" @keydown.enter="addRepoPath(t)" />
+        <button @click="pickFolder(repoDraft(t), 'path', 'Choose a local checkout')">Choose…</button>
         <button @click="addRepoPath(t)">Add</button>
       </div>
 

@@ -426,6 +426,7 @@ export const api = {
   getOverview: (targetId: string) => invoke<Overview>("get_overview", { targetId }),
   calendarToday: () => invoke<CalendarEvent[]>("calendar_today"),
   pickImage: () => invoke<string | null>("pick_image"),
+  pickFolder: (title: string) => invoke<string | null>("pick_folder", { title }),
   headerImage: (targetId: string) => invoke<string | null>("header_image", { targetId }),
   googleStatus: () => invoke<string | null>("google_status"),
   googleConnect: (clientId: string, clientSecret: string) => invoke<string>("google_connect", { clientId, clientSecret }),

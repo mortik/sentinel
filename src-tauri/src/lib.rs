@@ -148,6 +148,21 @@ async fn pick_image(app: tauri::AppHandle) -> Option<String> {
         .map(|p| p.display().to_string())
 }
 
+/// Lets the user choose a folder; returns its path, or None when cancelled.
+#[tauri::command]
+async fn pick_folder(app: tauri::AppHandle, title: String) -> Option<String> {
+    use tauri_plugin_dialog::DialogExt;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog().file().set_title(title).pick_folder(move |dir| {
+        let _ = tx.send(dir);
+    });
+    rx.await
+        .ok()
+        .flatten()
+        .and_then(|f| f.into_path().ok())
+        .map(|p| p.display().to_string())
+}
+
 /// The signed-in Google address, if any.
 #[tauri::command]
 fn google_status(state: State<'_, Shared>) -> Option<String> {
@@ -623,6 +638,7 @@ pub fn run() {
             google_status,
             header_image,
             pick_image,
+            pick_folder,
             google_connect,
             google_disconnect,
             google_calendars,
