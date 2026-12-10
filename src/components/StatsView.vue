@@ -208,6 +208,16 @@ const buckets = computed(() => {
 });
 
 const peak = computed(() => Math.max(1, ...buckets.value.map((b) => b.total)));
+const totals = computed(() => {
+  const sum = (key: "prs" | "reviews" | "issues" | "comments" | "total") => buckets.value.reduce((n, b) => n + b[key], 0);
+  return [
+    { label: "PRs opened and merged", count: sum("prs") },
+    { label: "Reviews", count: sum("reviews") },
+    { label: "Issues", count: sum("issues") },
+    { label: "Comments", count: sum("comments") },
+    { label: "All", count: sum("total") },
+  ];
+});
 const hovered = ref<number | null>(null);
 
 function bucketLabel(start: number) {
@@ -285,7 +295,9 @@ const repos = computed(() => {
         <header class="row">
           <h2>Your activity per {{ days === 90 ? "week" : "day" }}</h2>
           <span class="spacer" />
-          <span class="hud-label">PRs opened and merged, reviews, issues and comments</span>
+          <span class="hud-label totals">
+            <span v-for="k in totals" :key="k.label">{{ k.label }} <b>{{ k.count }}</b></span>
+          </span>
         </header>
         <div class="chart" @mouseleave="hovered = null">
           <div class="bars" :style="{ gridTemplateColumns: `repeat(${buckets.length}, 1fr)` }">
@@ -296,13 +308,16 @@ const repos = computed(() => {
               :class="{ dim: hovered !== null && hovered !== i }"
               @mouseenter="hovered = i"
             >
-              <div v-if="b.total" class="bar" :style="{ height: `${(b.total / peak) * 100}%` }" />
+              <template v-if="b.total">
+                <span class="count">{{ b.total }}</span>
+                <div class="bar" :style="{ height: `calc((100% - var(--count-h)) * ${b.total / peak})` }" />
+              </template>
             </div>
           </div>
           <div class="axis" :style="{ gridTemplateColumns: `repeat(${buckets.length}, 1fr)` }">
             <span v-for="tick in axisTicks" :key="tick.i" :style="{ gridColumn: tick.i + 1 }">{{ tick.label }}</span>
           </div>
-          <div v-if="hovered !== null" class="tip" :style="{ left: `${((hovered + 0.5) / buckets.length) * 100}%` }">
+          <div v-if="hovered !== null" class="tip" :style="{ '--at': `${((hovered + 0.5) / buckets.length) * 100}%` }">
             <strong>{{ bucketLabel(buckets[hovered].start) }}</strong>
             <span>{{ buckets[hovered].total }} in all</span>
             <span class="muted">
@@ -311,20 +326,22 @@ const repos = computed(() => {
             </span>
           </div>
         </div>
-        <span class="hud-label peak">peak {{ peak }}</span>
       </section>
 
-      <section v-for="g in groups" :key="g.title" class="group">
-        <h2>{{ g.title }}</h2>
-        <div class="tiles">
-          <div v-for="tile in g.tiles" :key="tile.label" class="tile panel" :title="tile.hint">
-            <span v-if="loading" class="scan" aria-hidden="true" />
-            <span class="hud-label">{{ tile.label }}</span>
-            <span class="value">{{ tile.value }}</span>
-            <span class="delta">{{ tile.delta ?? (tile.hint && !tile.delta ? tile.hint : "") }}</span>
+      <div class="groups">
+        <section v-for="g in groups" :key="g.title" class="group">
+          <h2>{{ g.title }}</h2>
+          <div class="tiles">
+            <div v-for="tile in g.tiles" :key="tile.label" class="tile panel">
+              <span v-if="loading" class="scan" aria-hidden="true" />
+              <span class="hud-label">{{ tile.label }}</span>
+              <span class="value">{{ tile.value }}</span>
+              <span v-if="tile.delta" class="delta">{{ tile.delta }}</span>
+              <span v-if="tile.hint" class="hint">{{ tile.hint }}</span>
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+      </div>
 
       <section v-if="repos.length" class="group">
         <h2>By repository · last {{ days }} days</h2>
@@ -450,24 +467,38 @@ h2 {
 .bars {
   display: grid;
   gap: 2px;
-  height: 160px;
+  --count-h: 18px;
+  height: calc(160px + var(--count-h));
   align-items: end;
   border-bottom: 1px solid var(--border);
 }
 
 .slot {
   height: 100%;
+  min-width: 0;
   display: flex;
-  align-items: flex-end;
+  flex-direction: column;
+  justify-content: flex-end;
   cursor: default;
-  transition: opacity 0.12s;
 }
 
-.slot.dim {
+.slot.dim .bar {
   opacity: 0.45;
 }
 
+.count {
+  flex: none;
+  height: var(--count-h);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: var(--count-h);
+  text-align: center;
+  color: var(--text-soft);
+}
+
 .bar {
+  flex: none;
+  transition: opacity 0.12s;
   width: 100%;
   min-height: 2px;
   border-radius: 4px 4px 0 0;
@@ -491,35 +522,63 @@ h2 {
 .tip {
   position: absolute;
   top: -6px;
-  transform: translate(-50%, -100%);
+  left: var(--at);
+  /* Shifted left by the same share of its own width, so it never leaves the chart. */
+  transform: translate(calc(var(--at) * -1), -100%);
   display: flex;
   flex-direction: column;
   gap: 2px;
   padding: 6px 10px;
   border: 1px solid var(--border-strong);
   border-radius: 4px;
-  background: var(--bg-raised);
-  backdrop-filter: blur(10px);
+  background: linear-gradient(var(--bg-raised), var(--bg-raised)), var(--void);
   font-size: 12.5px;
   white-space: nowrap;
   pointer-events: none;
   z-index: 2;
 }
 
-.peak {
-  align-self: flex-end;
+.totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+.totals b {
+  color: var(--heading);
+}
+
+.groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(max(480px, 34%), 1fr));
+  gap: 18px;
 }
 
 .group {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
 .tiles {
+  flex: 1;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 10px;
+}
+
+@container (max-width: 640px) {
+  .tiles {
+    grid-auto-flow: row;
+    grid-auto-columns: auto;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .tile:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
 }
 
 .tile {
@@ -537,10 +596,14 @@ h2 {
   line-height: 1.15;
 }
 
-.delta {
+.delta,
+.hint {
   font-size: 12.5px;
   color: var(--muted);
-  min-height: 1.2em;
+}
+
+.delta {
+  color: var(--text-soft);
 }
 
 .table-wrap {
