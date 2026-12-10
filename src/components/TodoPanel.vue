@@ -106,7 +106,7 @@ onUnmounted(() => unlisten?.());
   <section class="panel todos" :class="{ compact }">
     <header class="row head">
       <h2>Todos</h2>
-      <span class="count" :class="{ zero: !openCount }">[{{ String(openCount).padStart(2, "0") }}]</span>
+      <span class="count" :class="{ zero: !openCount }">{{ openCount }}</span>
       <span class="spacer" />
       <select v-if="!scoped && !compact" v-model="sectorFilter" class="sector-filter">
         <option :value="null">All sectors</option>
@@ -150,7 +150,7 @@ onUnmounted(() => unlisten?.());
       </div>
     </div>
 
-    <p v-if="!visible.length" class="none hud-label">// Nothing queued</p>
+    <p v-if="!visible.length" class="none muted">Nothing queued</p>
     <ul>
       <li v-for="t in visible" :key="t.id" :class="{ done: t.done }">
         <div class="line">

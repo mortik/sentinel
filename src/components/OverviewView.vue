@@ -67,7 +67,7 @@ const nextRelease = computed(() => {
   return {
     items: repos.flatMap((r) => [...r.shipped, ...r.inProgress]),
     shipped: new Set(repos.flatMap((r) => r.shipped.map((i) => i.url))),
-    hint: repos.map((r) => (repos.length > 1 ? `${r.repo.split("/")[1]} since ${r.sinceTag}` : `since ${r.sinceTag}`)).join(" · "),
+    since: repos.map((r) => (repos.length > 1 ? `${r.repo.split("/")[1]} since ${r.sinceTag}` : `since ${r.sinceTag}`)).join(" · "),
   };
 });
 
@@ -83,7 +83,8 @@ const inboxCards = computed(() =>
 );
 const inboxCounts = reactive<Record<string, number>>({});
 
-type Section = { key: string; title: string; hint: string; items: Item[]; error?: string | null; mixedKinds?: boolean };
+// `hint` explains the card on hover; `note` is data worth showing in the header.
+type Section = { key: string; title: string; hint: string; note?: string; items: Item[]; error?: string | null; mixedKinds?: boolean };
 type Card =
   | { key: string; type: "errors" }
   | { key: string; type: "inbox"; input: Config["inputs"][number] }
@@ -130,7 +131,13 @@ const columns = computed<Card[][]>(() => {
     { key: "runs", type: "runs" },
   );
   if (o.nextRelease.length)
-    right.push(section({ key: "nextRelease", title: "Next release", hint: nextRelease.value.hint, items: nextRelease.value.items }));
+    right.push(section({
+        key: "nextRelease",
+        title: "Next release",
+        hint: "Shipped since the last release tag, then open PRs",
+        note: nextRelease.value.since,
+        items: nextRelease.value.items,
+      }));
   if (o.milestones?.length) right.push({ key: "milestones", type: "milestones" });
   if (o.epics?.length) right.push({ key: "epics", type: "epics" });
   if (bumps.value?.length)
@@ -643,7 +650,7 @@ onUnmounted(() => {
                 {{ overview?.errors?.deploy || appsignalUnlinked ? "Errors this release" : "Open errors" }}
               </h2>
               <span class="count" :class="{ zero: !overview?.errors?.incidents.length }">
-                [{{ String(overview?.errors?.incidents.length ?? 0).padStart(2, "0") }}]
+                {{ overview?.errors?.incidents.length ?? 0 }}
               </span>
               <span class="spacer" />
               <span v-if="overview?.errors?.deploy" class="muted small hint">
@@ -659,15 +666,15 @@ onUnmounted(() => {
               <button class="nowrap" @click="emit('open-settings')">Link AppSignal</button>
             </div>
             <p v-else-if="overview?.errorsError" class="error view-error">{{ overview.errorsError }}</p>
-            <p v-else-if="!overview?.errors?.incidents.length" class="none hud-label">
+            <p v-else-if="!overview?.errors?.incidents.length" class="none muted">
               <template v-if="overview?.errors?.deploy">
-                // No errors since deploy {{ overview.errors.deploy.shortRevision }}
+                No errors since deploy {{ overview.errors.deploy.shortRevision }}
                 <template v-if="overview.errors.deploy.previousShortRevision">
                   · the previous deploy {{ overview.errors.deploy.previousShortRevision }} had
                   {{ overview.errors.deploy.previousExceptionCount ?? 0 }}
                 </template>
               </template>
-              <template v-else>// No open errors</template>
+              <template v-else>No open errors</template>
             </p>
             <ul v-else>
               <li v-for="e in overview.errors!.incidents" :key="e.number" class="item" :data-key="`error:${e.number}`">
@@ -703,7 +710,7 @@ onUnmounted(() => {
           <section v-else-if="card.type === 'today'" id="card-today" class="card panel">
             <header class="row card-head">
               <h2>Today</h2>
-              <span class="count" :class="{ zero: !calendar.events.length }">[{{ String(calendar.events.length).padStart(2, "0") }}]</span>
+              <span class="count" :class="{ zero: !calendar.events.length }">{{ calendar.events.length }}</span>
               <span class="spacer" />
               <span class="muted small hint">{{ new Date(now).toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" }) }}</span>
             </header>
@@ -738,13 +745,11 @@ onUnmounted(() => {
                 <button v-if="e.link && !(Date.parse(e.end) <= now)" class="more nowrap" @click="openUrl(e.link)">Join</button>
               </li>
             </ul>
-            <p v-else-if="!calendar.error" class="none hud-label">// No events today</p>
+            <p v-else-if="!calendar.error" class="none muted">No events today</p>
           </section>
           <section v-else-if="card.type === 'local'" id="card-local" class="card panel">
             <header class="row card-head">
-              <h2>Local repos</h2>
-              <span class="spacer" />
-              <span class="muted small hint">Your checkouts: uncommitted work, unpushed branches, branches whose remote is gone</span>
+              <h2 title="Your checkouts: uncommitted work, unpushed branches, branches whose remote is gone">Local repos</h2>
             </header>
             <p v-if="localNote" class="none muted small">{{ localNote }}</p>
             <ul>
@@ -789,10 +794,8 @@ onUnmounted(() => {
           </section>
           <section v-else-if="card.type === 'milestones'" id="card-milestones" class="card panel">
             <header class="row card-head">
-              <h2>Milestones</h2>
-              <span class="count">[{{ String(overview?.milestones?.length ?? 0).padStart(2, "0") }}]</span>
-              <span class="spacer" />
-              <span class="muted small hint">Next open milestones by due date; your issues first, then unassigned</span>
+              <h2 title="Next open milestones by due date; your issues first, then unassigned">Milestones</h2>
+              <span class="count">{{ overview?.milestones?.length ?? 0 }}</span>
             </header>
             <ul>
               <li v-for="m in overview?.milestones ?? []" :key="m.url" class="group">
@@ -833,10 +836,8 @@ onUnmounted(() => {
           </section>
           <section v-else-if="card.type === 'epics'" id="card-epics" class="card panel">
             <header class="row card-head">
-              <h2>Epics</h2>
-              <span class="count">[{{ String(overview?.epics?.length ?? 0).padStart(2, "0") }}]</span>
-              <span class="spacer" />
-              <span class="muted small hint">Open epics by project status, with their sub-issues</span>
+              <h2 title="Open epics by project status, with their sub-issues">Epics</h2>
+              <span class="count">{{ overview?.epics?.length ?? 0 }}</span>
             </header>
             <ul>
               <li v-for="[status, epics] in epicGroups" :key="status" class="group">
@@ -869,12 +870,10 @@ onUnmounted(() => {
           </section>
           <section v-else-if="card.type === 'runs'" id="card-runs" class="card panel">
             <header class="row card-head">
-              <h2>Claude runs</h2>
-              <span class="count" :class="{ zero: !sectorRuns.length }">[{{ String(sectorRuns.length).padStart(2, "0") }}]</span>
-              <span class="spacer" />
-              <span class="muted small hint">Running and blocked runs, then the last day's</span>
+              <h2 title="Running and blocked runs, then the last day's">Claude runs</h2>
+              <span class="count" :class="{ zero: !sectorRuns.length }">{{ sectorRuns.length }}</span>
             </header>
-            <p v-if="!sectorRuns.length" class="none hud-label">// No runs today</p>
+            <p v-if="!sectorRuns.length" class="none muted">No runs today</p>
             <ul v-else>
               <li v-for="r in sectorRuns" :key="r.id" class="item" :data-key="`run:${r.id}`">
                 <span v-if="showRepoBadge" class="repo-badge" :title="r.repo">{{ repoLabel(r.repo) }}</span>
@@ -901,13 +900,13 @@ onUnmounted(() => {
           />
           <section v-else :id="`card-${card.s.key}`" class="card panel">
             <header class="row card-head">
-              <h2>{{ card.s.title }}</h2>
-              <span class="count" :class="{ zero: !card.s.items.length }">[{{ String(card.s.items.length).padStart(2, "0") }}]</span>
+              <h2 :title="card.s.hint">{{ card.s.title }}</h2>
+              <span class="count" :class="{ zero: !card.s.items.length }">{{ card.s.items.length }}</span>
               <span class="spacer" />
-              <span class="muted small hint" :title="card.s.hint">{{ card.s.hint }}</span>
+              <span v-if="card.s.note" class="muted small hint">{{ card.s.note }}</span>
             </header>
             <p v-if="card.s.error" class="error view-error">{{ card.s.error }}</p>
-            <p v-else-if="!card.s.items.length" class="none hud-label">// All clear</p>
+            <p v-else-if="!card.s.items.length" class="none muted">All clear</p>
             <ul>
               <li v-for="i in card.s.items" :key="i.url" class="item" :data-key="i.url" :class="{ ready: card.s.key === 'myPrs' && readyToMerge(i) }">
                 <span v-if="showRepoBadge" class="repo-badge" :title="i.repo">{{ repoLabel(i.repo) }}</span>
@@ -1250,8 +1249,7 @@ h2 {
 }
 
 .hint {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 12.5px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

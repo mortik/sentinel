@@ -45,12 +45,10 @@ onUnmounted(() => unlisten?.());
   <section class="card panel">
     <header class="row card-head">
       <h2>{{ input.label }}</h2>
-      <span class="count" :class="{ zero: !items.length }">[{{ String(items.length).padStart(2, "0") }}]</span>
-      <span class="spacer" />
-      <span class="muted small hint">open items from this input</span>
+      <span class="count" :class="{ zero: !items.length }">{{ items.length }}</span>
     </header>
     <p v-if="error" class="error view-error">{{ error }}</p>
-    <p v-else-if="!items.length" class="none hud-label">// All clear</p>
+    <p v-else-if="!items.length" class="none muted">All clear</p>
     <ul v-else>
       <li v-for="i in items" :key="i.id" class="item">
         <div class="item-main" role="link" tabindex="0" @click="open(i)" @keydown.enter="open(i)">
