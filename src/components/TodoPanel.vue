@@ -258,12 +258,13 @@ ul {
   list-style: none;
   margin: 0;
   padding: 0;
-  max-height: var(--list-h, 400px);
+  --list-default-h: 400px;
+  max-height: var(--list-h, var(--list-default-h));
   overflow-y: auto;
 }
 
 .compact ul {
-  max-height: var(--list-h, 300px);
+  --list-default-h: 300px;
 }
 
 li {

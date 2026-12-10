@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { cached } from "../pageCache";
 import { enterToSend } from "../enterToSend";
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch, type Directive } from "vue";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
@@ -289,6 +289,34 @@ function resetHeight(key: string) {
   delete heights[key];
   localStorage.setItem(HEIGHTS_KEY, JSON.stringify(heights));
 }
+
+// Cards get a resize handle only when their list hides something. A list dragged
+// open past its default height keeps the handle so it can be shrunk again.
+const resizable = reactive<Record<string, boolean>>({});
+function measureOverflow(wrap: HTMLElement, key: string) {
+  const list = wrap.querySelector("ul");
+  if (!list) return void (resizable[key] = false);
+  const defaultHeight = parseFloat(getComputedStyle(list).getPropertyValue("--list-default-h"));
+  const overflows = list.scrollHeight > list.clientHeight + 1;
+  resizable[key] = overflows || (key in heights && list.scrollHeight > defaultHeight + 1);
+}
+const overflowObservers = new WeakMap<HTMLElement, () => void>();
+const vTrackOverflow: Directive<HTMLElement, string> = {
+  mounted(wrap, { value: key }) {
+    const measure = () => measureOverflow(wrap, key);
+    const size = new ResizeObserver(measure);
+    const content = new MutationObserver(measure);
+    size.observe(wrap);
+    content.observe(wrap, { childList: true, characterData: true, subtree: true });
+    overflowObservers.set(wrap, () => {
+      size.disconnect();
+      content.disconnect();
+    });
+  },
+  beforeUnmount(wrap) {
+    overflowObservers.get(wrap)?.();
+  },
+};
 
 // A repo sector names its only repo in the header already.
 const showRepoBadge = computed(() => !props.target.scope.includes("/"));
@@ -845,6 +873,7 @@ onUnmounted(() => {
           :class="{ expanded: expanded === card.key, refreshing: cardRefreshing(card) }"
           :style="[cardStyle(card), { '--i': ci + c }]"
           :data-card="card.key"
+          v-track-overflow="card.key"
         >
           <section v-if="card.type === 'errors'" id="card-errors" class="card panel">
             <header class="row card-head">
@@ -1111,7 +1140,7 @@ onUnmounted(() => {
             <p v-if="card.s.error" class="error view-error">{{ card.s.error }}</p>
             <p v-else-if="!card.s.items.length" class="none muted">All clear</p>
             <ul>
-              <li v-for="i in card.s.items" :key="i.url" class="item" :data-key="i.url" :class="{ ready: card.s.key === 'myPrs' && readyToMerge(i) }">
+              <li v-for="i in card.s.items" :key="i.url" class="item" :data-key="i.url" :class="{ ready: card.s.key === 'myPrs' && readyToMerge(i), 'actions-below': quickAction(i, card.s.key) }">
                 <span v-if="showRepoBadge" class="repo-badge" :title="i.repo">{{ repoLabel(i.repo) }}</span>
                 <div class="item-main" role="link" tabindex="0" @click="openUrl(i.url)" @keydown.enter="openUrl(i.url)">
                   <div class="title">
@@ -1146,15 +1175,6 @@ onUnmounted(() => {
                 </div>
                 <div class="actions">
                   <button
-                    v-if="canWatchGreen(i)"
-                    class="watch-btn"
-                    :class="{ on: watchedGreen.has(i.url) }"
-                    :title="watchedGreen.has(i.url) ? 'Stop waiting for green checks' : 'Notify me once its checks are green'"
-                    @click="toggleWatchGreen(i)"
-                  >
-                    🔔
-                  </button>
-                  <button
                     v-if="quickAction(i, card.s.key)"
                     class="quick-btn nowrap"
                     :class="{ resume: quickRun(i, quickAction(i, card.s.key)!.prompt) }"
@@ -1175,6 +1195,15 @@ onUnmounted(() => {
                     }}
                   </button>
                   <span class="claude-btns">
+                    <button
+                      v-if="canWatchGreen(i)"
+                      class="watch-btn"
+                      :class="{ on: watchedGreen.has(i.url) }"
+                      :title="watchedGreen.has(i.url) ? 'Stop waiting for green checks' : 'Notify me once its checks are green'"
+                      @click="toggleWatchGreen(i)"
+                    >
+                      🔔
+                    </button>
                     <button
                       class="ask-btn"
                       :class="{ live: resumable(i) }"
@@ -1217,6 +1246,7 @@ onUnmounted(() => {
             </div>
           </section>
           <div
+            v-if="resizable[card.key]"
             class="resizer"
             title="Drag to resize · double-click to reset"
             @pointerdown="startResize($event, card.key)"
@@ -1706,7 +1736,8 @@ ul {
   list-style: none;
   margin: 0;
   padding: 0;
-  max-height: var(--list-h, 400px);
+  --list-default-h: 400px;
+  max-height: var(--list-h, var(--list-default-h));
   overflow-y: auto;
 }
 
@@ -1892,6 +1923,17 @@ ul {
   flex-direction: column;
   align-items: flex-end;
   gap: 5px;
+}
+
+.actions-below {
+  flex-wrap: wrap;
+}
+
+.actions-below .actions {
+  flex: 0 0 100%;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-end;
 }
 
 .title {
