@@ -1173,23 +1173,31 @@ onUnmounted(() => {
 
 .hero {
   position: relative;
-  padding: 28px 24px 20px;
-  min-height: 150px;
-  border: 1px solid rgb(120 200 255 / 25%);
-  border-radius: var(--radius);
-  background:
-    linear-gradient(90deg, rgb(4 8 20 / 88%) 0%, rgb(4 8 20 / 62%) 30%, rgb(4 8 20 / 0%) 55%),
-    linear-gradient(270deg, rgb(4 8 20 / 70%) 0%, rgb(4 8 20 / 0%) 25%),
-    linear-gradient(0deg, rgb(4 8 20 / 45%) 0%, rgb(4 8 20 / 0%) 60%),
-    var(--hero-image, url("../assets/header-space.svg")) center / cover no-repeat,
-    #050816;
-  box-shadow: var(--panel-shadow);
+  margin: -24px -28px 0;
+  padding: 24px 28px 34px;
+  min-height: 200px;
+  border: none;
+  border-radius: 0;
   overflow: hidden;
   display: flex;
   flex-direction: column;
   align-items: stretch;
   justify-content: space-between;
   gap: 18px;
+}
+
+/* The picture lives on its own layer so it can fade into the page at the bottom. */
+.hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, rgb(4 8 20 / 88%) 0%, rgb(4 8 20 / 62%) 30%, rgb(4 8 20 / 0%) 55%),
+    linear-gradient(270deg, rgb(4 8 20 / 70%) 0%, rgb(4 8 20 / 0%) 25%),
+    linear-gradient(0deg, rgb(4 8 20 / 45%) 0%, rgb(4 8 20 / 0%) 60%),
+    var(--hero-image, url("../assets/header-space.svg")) center / cover no-repeat,
+    #050816;
+  mask-image: linear-gradient(to bottom, #000 86%, transparent);
 }
 
 .hero-main {
