@@ -4,7 +4,7 @@ version = "0.2.0"
 description = "Watches GitHub orgs and repos and runs Claude Code on them"
 authors = ["Marten Klitzke"]
 license = "MIT"
-repository = "https://github.com/mortik/sentinel"
+repository = "https://github.com/sentinel-hud/sentinel"
 edition = "2024"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html

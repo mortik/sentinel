@@ -41,7 +41,9 @@ pub struct CalendarInfo {
 }
 
 static ACCESS: Mutex<Option<(String, Instant, String)>> = Mutex::new(None);
-static EVENTS: Mutex<Option<(Instant, Vec<String>, Vec<Event>)>> = Mutex::new(None);
+type EventsCache = (Instant, Vec<String>, Vec<Event>);
+
+static EVENTS: Mutex<Option<EventsCache>> = Mutex::new(None);
 
 fn session_path(data_dir: &Path) -> PathBuf {
     data_dir.join("google.json")
