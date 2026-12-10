@@ -83,7 +83,7 @@ const inboxCards = computed(() =>
 );
 const inboxCounts = reactive<Record<string, number>>({});
 
-type Section = { key: string; title: string; hint: string; items: Item[]; error?: string | null };
+type Section = { key: string; title: string; hint: string; items: Item[]; error?: string | null; mixedKinds?: boolean };
 type Card =
   | { key: string; type: "errors" }
   | { key: string; type: "inbox"; input: Config["inputs"][number] }
@@ -99,7 +99,11 @@ type Card =
 // what needs you on the left, reference lists on the right.
 const columns = computed<Card[][]>(() => {
   const o = overview.value;
-  const section = (s: Section): Card => ({ key: s.key, type: "section", s });
+  const section = (s: Section): Card => ({
+    key: s.key,
+    type: "section",
+    s: { ...s, mixedKinds: new Set(s.items.map((i) => i.kind)).size > 1 },
+  });
   const left: Card[] = [];
   const right: Card[] = [
     ...(hasCalendar.value ? [{ key: "today", type: "today" } as Card] : []),
@@ -526,33 +530,22 @@ function checkoutOf(repo: string): string | null {
   return key ? props.target.repoPaths[key].path : null;
 }
 
-function checksBadge(i: Item) {
-  switch (i.checks) {
-    case "SUCCESS":
-      return { cls: "ok", text: "checks ✓" };
-    case "FAILURE":
-    case "ERROR":
-      return { cls: "bad", text: "checks ✗" };
-    case "PENDING":
-    case "EXPECTED":
-      return { cls: "warn", text: "checks …" };
-    default:
-      return null;
-  }
+// Only states that ask for attention; green checks and a pending review are the quiet default.
+function stateBadges(i: Item) {
+  if (i.kind !== "pr") return [];
+  if (readyToMerge(i)) return [{ cls: "ok", text: "ready to merge", title: "Checks green, approved or no review needed, no conflict" }];
+  const badges: { cls: string; text: string; title?: string }[] = [];
+  if (i.reviewDecision === "APPROVED") badges.push({ cls: "ok", text: "approved" });
+  if (i.reviewDecision === "CHANGES_REQUESTED") badges.push({ cls: "bad", text: "changes requested" });
+  if (checksFailing(i)) badges.push({ cls: "bad", text: "checks failing" });
+  if (i.checks === "PENDING" || i.checks === "EXPECTED") badges.push({ cls: "warn", text: "checks running" });
+  if (i.mergeable === "CONFLICTING") badges.push({ cls: "bad", text: "conflict", title: "Merge conflict with the base branch" });
+  const merge = mergeBadge(i);
+  if (merge) badges.push(merge);
+  return badges;
 }
 
-function reviewBadge(i: Item) {
-  switch (i.reviewDecision) {
-    case "APPROVED":
-      return { cls: "ok", text: "approved" };
-    case "CHANGES_REQUESTED":
-      return { cls: "bad", text: "changes requested" };
-    case "REVIEW_REQUIRED":
-      return { cls: "", text: "review required" };
-    default:
-      return null;
-  }
-}
+const LABEL_MAX = 2;
 
 const onKey = (e: KeyboardEvent) => {
   if (e.key === "Escape") expanded.value = null;
@@ -680,7 +673,6 @@ onUnmounted(() => {
               <li v-for="e in overview.errors!.incidents" :key="e.number" class="item" :data-key="`error:${e.number}`">
                 <div class="item-main" role="link" tabindex="0" @click="e.url && openUrl(e.url)" @keydown.enter="e.url && openUrl(e.url)">
                   <div class="title">
-                    <span class="kind err">ERR</span>
                     {{ e.name }}
                   </div>
                   <div v-if="e.message" class="muted err-message" :title="e.message">{{ e.message }}</div>
@@ -921,7 +913,7 @@ onUnmounted(() => {
                 <span v-if="showRepoBadge" class="repo-badge" :title="i.repo">{{ repoLabel(i.repo) }}</span>
                 <div class="item-main" role="link" tabindex="0" @click="openUrl(i.url)" @keydown.enter="openUrl(i.url)">
                   <div class="title">
-                    <span class="kind" :class="i.kind">{{ i.kind === "pr" ? "PR" : "ISS" }}</span>
+                    <span v-if="card.s.mixedKinds" class="kind" :class="i.kind">{{ i.kind === "pr" ? "PR" : "Issue" }}</span>
                     {{ i.title }}
                   </div>
                   <div class="meta muted">
@@ -930,7 +922,6 @@ onUnmounted(() => {
                       <span v-if="nextRelease.shipped.has(i.url)" class="badge ok">shipped</span>
                       <span v-else class="badge info">PR open</span>
                     </template>
-                    <span v-if="card.s.key === 'myPrs' && readyToMerge(i)" class="badge ok" title="Checks green, approved, no conflict">ready to merge</span>
                     <template v-if="i.rereview">
                       <span
                         class="badge warn"
@@ -943,14 +934,12 @@ onUnmounted(() => {
                     </template>
                     <span v-if="i.isDraft" class="badge">draft</span>
                     <span v-if="i.issueType" class="badge info">{{ i.issueType }}</span>
-                    <span v-for="p in i.projects ?? []" :key="p.number" class="badge">{{ p.status ?? "no status" }}</span>
-                    <span v-if="reviewBadge(i)" class="badge" :class="reviewBadge(i)!.cls">{{ reviewBadge(i)!.text }}</span>
-                    <span v-if="checksBadge(i)" class="badge" :class="checksBadge(i)!.cls">{{ checksBadge(i)!.text }}</span>
-                    <span v-if="i.mergeable === 'CONFLICTING'" class="badge bad" title="Merge conflict with the base branch">conflict</span>
-                    <span v-if="mergeBadge(i)" class="badge" :class="mergeBadge(i)!.cls" :title="mergeBadge(i)!.title">{{
-                      mergeBadge(i)!.text
-                    }}</span>
-                    <span v-for="l in i.labels" :key="l.name" class="label" :style="{ '--c': '#' + l.color }">{{ l.name }}</span>
+                    <span v-for="p in (i.projects ?? []).filter((p) => p.status)" :key="p.number" class="badge">{{ p.status }}</span>
+                    <span v-for="b in stateBadges(i)" :key="b.text" class="badge" :class="b.cls" :title="b.title">{{ b.text }}</span>
+                    <span v-for="l in i.labels.slice(0, LABEL_MAX)" :key="l.name" class="label" :style="{ '--c': '#' + l.color }">{{ l.name }}</span>
+                    <span v-if="i.labels.length > LABEL_MAX" class="muted small" :title="i.labels.slice(LABEL_MAX).map((l) => l.name).join('\n')">
+                      +{{ i.labels.length - LABEL_MAX }}
+                    </span>
                   </div>
                 </div>
                 <div class="actions">
@@ -1511,10 +1500,6 @@ ul {
 .nowrap {
   white-space: nowrap;
   flex: none;
-}
-
-.kind.err {
-  color: var(--bad);
 }
 
 .err-message {
