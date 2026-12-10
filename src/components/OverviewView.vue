@@ -434,6 +434,33 @@ function quickRun(i: Item, prompt: string) {
   return openRunsFor(i.repo, i.number).find((r) => r.prompt === prompt) ?? null;
 }
 
+// What the Claude button picks up instead of a new prompt: a running run,
+// then a terminal session, then a finished run whose worktree is still there.
+function resumable(i: Item): { kind: "run"; id: string } | { kind: "terminal" } | null {
+  const runs = openRunsFor(i.repo, i.number);
+  const active = runs.find((r) => r.status === "running" || r.status === "queued");
+  if (active) return { kind: "run", id: active.id };
+  if (sessionFor(i.repo, i.number)) return { kind: "terminal" };
+  return runs[0] ? { kind: "run", id: runs[0].id } : null;
+}
+
+const resuming = ref<string | null>(null);
+
+async function claude(i: Item) {
+  const r = resumable(i);
+  if (!r) return ask(i);
+  if (r.kind === "run") return emit("open-run", r.id);
+  resuming.value = i.url;
+  error.value = null;
+  try {
+    await api.startTerminal(props.target.id, i.repo, i.number, "");
+  } catch (e) {
+    error.value = String(e);
+  } finally {
+    resuming.value = null;
+  }
+}
+
 function claudeTitle(i: Item) {
   const runs = openRunsFor(i.repo, i.number).length;
   const session = sessionFor(i.repo, i.number);
@@ -441,7 +468,10 @@ function claudeTitle(i: Item) {
     runs ? `${runs} open run${runs === 1 ? "" : "s"}` : "",
     session ? `a ${terminalName(props.config.terminal)} session` : "",
   ].filter(Boolean);
-  return parts.length ? `Has ${parts.join(" and ")}; open the Claude dialog to pick one up` : "Start a Claude run on this item";
+  const r = resumable(i);
+  if (!r) return "Start a Claude run on this item";
+  const action = r.kind === "run" ? "Opens the latest run" : `Reopens the session in ${terminalName(props.config.terminal)}`;
+  return `Has ${parts.join(" and ")}. ${action}; + starts something new`;
 }
 
 async function startQuick(i: Item, prompt: string) {
@@ -512,6 +542,7 @@ function ask(item: Item | null) {
   startError.value = null;
   const repo = item?.repo ?? (props.target.scope.includes("/") ? props.target.scope : Object.keys(props.target.repoPaths)[0] ?? "");
   asking.value = { item, repo, prompt: "" };
+  nextTick(() => document.querySelector<HTMLTextAreaElement>(".ask textarea")?.focus({ preventScroll: true }));
 }
 
 function askInbox(item: InboxItem) {
@@ -519,7 +550,6 @@ function askInbox(item: InboxItem) {
   if (!asking.value) return;
   asking.value.inbox = item;
   asking.value.prompt = inboxPresets[1];
-  nextTick(() => document.querySelector(".ask")?.scrollIntoView({ behavior: "smooth", block: "nearest" }));
 }
 
 // The item's full record, discussion included, rides along with the request.
@@ -1056,14 +1086,26 @@ onUnmounted(() => {
                           : quickAction(i, card.s.key)!.label
                     }}
                   </button>
-                  <button
-                    class="ask-btn"
-                    :class="{ live: openRunsFor(i.repo, i.number).length || sessionFor(i.repo, i.number) }"
-                    :title="claudeTitle(i)"
-                    @click="ask(i)"
-                  >
-                    Claude
-                  </button>
+                  <span class="claude-btns">
+                    <button
+                      class="ask-btn"
+                      :class="{ live: resumable(i) }"
+                      :title="claudeTitle(i)"
+                      :disabled="resuming === i.url"
+                      @click="claude(i)"
+                    >
+                      {{
+                        resuming === i.url
+                          ? "Opening…"
+                          : resumable(i)?.kind === "run"
+                            ? "Open run"
+                            : resumable(i)?.kind === "terminal"
+                              ? "Resume"
+                              : "Claude"
+                      }}
+                    </button>
+                    <button v-if="resumable(i)" class="ask-btn new-btn" title="New Claude prompt for this item" @click="ask(i)">+</button>
+                  </span>
                 </div>
               </li>
             </ul>
@@ -1248,13 +1290,19 @@ h2 {
   font-size: 11.5px;
 }
 
+/* Sticky, so it opens in view wherever the dashboard is scrolled. */
 .ask {
+  position: sticky;
+  top: 12px;
+  z-index: 6;
   padding: 14px;
   display: flex;
   flex-direction: column;
   gap: 10px;
   border-color: var(--accent-dim);
-  box-shadow: var(--glow);
+  background: var(--bg-raised);
+  backdrop-filter: blur(14px);
+  box-shadow: var(--glow), 0 12px 40px rgb(0 0 0 / 45%);
 }
 
 .repo-input {
@@ -1749,6 +1797,15 @@ ul {
 
 .quick-btn.resume {
   border-style: dashed;
+}
+
+.claude-btns {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.new-btn {
+  padding: 3px 7px;
 }
 
 .ask-btn.live {
