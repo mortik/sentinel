@@ -21,6 +21,8 @@ For each target (an org such as `fleetyards`, or a repo such as `fleetyards/flee
 
 A **Now** strip above the cards lists what needs you, most urgent first: runs of this sector blocked on a tool call in the last two days, new errors from this deploy, a merge of yours that broke the default branch, your PRs with failing checks, a conflict, changes requested or ready to merge, review requests, PRs to re-review, mentions and inbox cards with open items. Each entry jumps to its row (or opens the run); a group of more than three becomes one jump to its card.
 
+Switch sectors with the tabs at the top of the dashboard header, or with ⌘1–⌘9 in the order of Settings. The narrow bar on the left opens the dashboard, Releases, Dependabot, Inbox, Todos, Runs, Schedules and Settings; hover an icon for its name. Counts on the icons show unread inbox items, open todos and active runs, and the bottom icon shows the GitHub link and scans on click.
+
 Cards keep their place on every poll. Each card has its own colour and icon; click a card's heading to see it full screen (Esc closes it), and drag its bottom edge to change its height (double-click the edge to reset). The *Daylight* theme in Settings is a bright alternative to the HUD.
 
 Cards keep their place on every poll. The left column holds what needs you: errors, reviews, your PRs, mentions, inbox cards and assigned issues. The right column holds todos, the next release and the issue lists. Below 980 px wide they stack into one column.

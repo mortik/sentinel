@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { api, on, type Config, type InputStatus, type Run } from "./api";
 import OverviewView from "./components/OverviewView.vue";
@@ -11,6 +11,7 @@ import TodoPanel from "./components/TodoPanel.vue";
 import ReleasesView from "./components/ReleasesView.vue";
 import DependabotView from "./components/DependabotView.vue";
 import SentinelLogo from "./components/SentinelLogo.vue";
+import NavIcon from "./components/NavIcon.vue";
 import { applyTheme } from "./theme";
 
 type View = { kind: "target"; id: string } | { kind: "inbox" } | { kind: "todos" } | { kind: "releases" } | { kind: "dependabot" } | { kind: "runs" } | { kind: "schedules" } | { kind: "settings"; start?: string };
@@ -50,6 +51,43 @@ const runningCount = computed(() => runs.value.filter((r) => r.status === "runni
 const currentTarget = computed(() =>
   view.value.kind === "target" ? config.value?.targets.find((t) => t.id === (view.value as { id: string }).id) : undefined,
 );
+
+const lastTargetId = ref<string | null>(null);
+watch(currentTarget, (t) => t && (lastTargetId.value = t.id));
+
+function openDashboard() {
+  const targets = config.value?.targets ?? [];
+  const t = targets.find((t) => t.id === lastTargetId.value) ?? targets[0];
+  if (t) view.value = { kind: "target", id: t.id };
+}
+
+type Page = { kind: "releases" | "dependabot" | "inbox" | "todos" | "runs" | "schedules"; label: string; count?: number; hot?: boolean };
+const pages = computed<Page[]>(() => [
+  { kind: "releases", label: "Releases" },
+  { kind: "dependabot", label: "Dependabot" },
+  { kind: "inbox", label: "Inbox", count: unread.value, hot: true },
+  { kind: "todos", label: "Todos", count: openTodos.value },
+  { kind: "runs", label: "Runs", count: runningCount.value, hot: true },
+  { kind: "schedules", label: "Schedules" },
+]);
+
+const linkState = computed(() => {
+  if (viewerError.value) return { bad: true, text: `GitHub link down: ${viewerError.value}` };
+  if (pollError.value) return { bad: true, text: `Scan failed: ${pollError.value}` };
+  if (lastPoll.value) return { bad: false, text: `Last scan ${new Date(lastPoll.value).toLocaleTimeString()}` };
+  return { bad: false, text: "Link standby" };
+});
+
+// ⌘1–⌘9 (Ctrl elsewhere) jump to the nth sector.
+function onKey(e: KeyboardEvent) {
+  if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || !/^[1-9]$/.test(e.key)) return;
+  const t = config.value?.targets[Number(e.key) - 1];
+  if (!t) return;
+  e.preventDefault();
+  view.value = { kind: "target", id: t.id };
+}
+onMounted(() => window.addEventListener("keydown", onKey));
+onUnmounted(() => window.removeEventListener("keydown", onKey));
 
 async function loadViewer() {
   try {
@@ -106,70 +144,50 @@ onUnmounted(() => unlisten.forEach((u) => u()));
 
 <template>
   <div class="shell">
-    <aside class="sidebar">
-      <div class="brand">
+    <aside class="rail">
+      <div class="brand rail-item" :data-label="viewer ? `Sentinel · ${viewer}` : 'Sentinel · GitHub not linked'">
         <SentinelLogo class="logo" />
-        <div>
-          <div class="wordmark">SENTINEL</div>
-          <div class="hud-label">{{ viewer ? `op // ${viewer}` : "op // unlinked" }}</div>
-        </div>
       </div>
 
       <nav>
-        <div class="hud-label nav-label">// Sectors</div>
         <button
-          v-for="t in config?.targets ?? []"
-          :key="t.id"
-          class="nav-item"
-          :class="{ active: view.kind === 'target' && view.id === t.id }"
-          @click="view = { kind: 'target', id: t.id }"
+          class="rail-item"
+          :class="{ active: view.kind === 'target' }"
+          :disabled="!config?.targets.length"
+          :data-label="config?.targets.length ? 'Dashboard' : 'Dashboard · add a sector in Settings'"
+          aria-label="Dashboard"
+          @click="openDashboard"
         >
-          <span class="nav-text">{{ t.label || t.scope || "Untitled" }}</span>
-          <span class="tag">{{ t.scope.includes("/") ? "REPO" : "ORG" }}</span>
+          <NavIcon name="dashboard" />
         </button>
-        <p v-if="config && !config.targets.length" class="muted empty">No sectors yet. Add a target in Settings.</p>
-
-        <div class="hud-label nav-label">// Ops</div>
-        <button class="nav-item" :class="{ active: view.kind === 'releases' }" @click="view = { kind: 'releases' }">
-          <span class="nav-text">Releases</span>
-        </button>
-        <button class="nav-item" :class="{ active: view.kind === 'dependabot' }" @click="view = { kind: 'dependabot' }">
-          <span class="nav-text">Dependabot</span>
-        </button>
-
-        <div class="hud-label nav-label">// Comms</div>
-        <button class="nav-item" :class="{ active: view.kind === 'inbox' }" @click="view = { kind: 'inbox' }">
-          <span class="nav-text">Inbox</span>
-          <span v-if="unread" class="badge info">{{ unread }} new</span>
-        </button>
-        <button class="nav-item" :class="{ active: view.kind === 'todos' }" @click="view = { kind: 'todos' }">
-          <span class="nav-text">Todos</span>
-          <span v-if="openTodos" class="tag">{{ openTodos }} open</span>
-        </button>
-
-        <div class="hud-label nav-label">// Claude</div>
-        <button class="nav-item" :class="{ active: view.kind === 'runs' }" @click="view = { kind: 'runs' }">
-          <span class="nav-text">Runs</span>
-          <span v-if="runningCount" class="badge info">{{ runningCount }} active</span>
-        </button>
-        <button class="nav-item" :class="{ active: view.kind === 'schedules' }" @click="view = { kind: 'schedules' }">
-          <span class="nav-text">Schedules</span>
-        </button>
-        <button class="nav-item" :class="{ active: view.kind === 'settings' }" @click="view = { kind: 'settings' }">
-          <span class="nav-text">Settings</span>
+        <span class="rail-gap" />
+        <button
+          v-for="p in pages"
+          :key="p.kind"
+          class="rail-item"
+          :class="{ active: view.kind === p.kind }"
+          :data-label="p.count ? `${p.label} · ${p.count}` : p.label"
+          :aria-label="p.label"
+          @click="view = { kind: p.kind }"
+        >
+          <NavIcon :name="p.kind" />
+          <span v-if="p.count" class="count" :class="{ hot: p.hot }">{{ p.count > 99 ? "99+" : p.count }}</span>
         </button>
       </nav>
 
-      <div class="status">
-        <div class="link-state" :class="{ bad: !!pollError || !!viewerError }">
-          <span class="dot" />
-          <span v-if="viewerError">GitHub link down</span>
-          <span v-else-if="pollError" :title="pollError">Scan failed</span>
-          <span v-else-if="lastPoll">Scan {{ new Date(lastPoll).toLocaleTimeString() }}</span>
-          <span v-else>Link standby</span>
-        </div>
-        <button class="scan" @click="api.pollNow()">Scan</button>
-      </div>
+      <button
+        class="rail-item"
+        :class="{ active: view.kind === 'settings' }"
+        data-label="Settings"
+        aria-label="Settings"
+        @click="view = { kind: 'settings' }"
+      >
+        <NavIcon name="settings" />
+      </button>
+      <button class="rail-item scan" :class="{ bad: linkState.bad }" :data-label="`${linkState.text} · click to scan now`" aria-label="Scan now" @click="api.pollNow()">
+        <NavIcon name="scan" />
+        <span class="link-dot" />
+      </button>
     </aside>
 
     <main class="main">
@@ -226,139 +244,141 @@ onUnmounted(() => unlisten.forEach((u) => u()));
 <style scoped>
 .shell {
   display: grid;
-  grid-template-columns: 240px 1fr;
+  grid-template-columns: 60px 1fr;
   height: 100vh;
 }
 
-.sidebar {
+.rail {
   background: var(--sidebar-bg);
   border-right: 1px solid var(--border);
   box-shadow: var(--sidebar-shadow);
   display: flex;
   flex-direction: column;
-  padding: 18px 12px 14px;
-  gap: 18px;
-  overflow-y: auto;
+  align-items: center;
+  gap: 4px;
+  padding: 14px 0 12px;
   position: relative;
-  z-index: 1;
+  z-index: 3;
 }
 
 .brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 0 6px 14px;
+  padding-bottom: 12px;
+  margin-bottom: 6px;
   border-bottom: 1px solid var(--border);
 }
 
 .logo {
-  width: 38px;
-  height: 38px;
+  width: 32px;
+  height: 32px;
   color: var(--accent);
   filter: var(--logo-glow);
-  flex: none;
-}
-
-.wordmark {
-  font-family: var(--font-display);
-  font-weight: 800;
-  font-size: 17px;
-  letter-spacing: calc(var(--heading-tracking) * 2 + 0.06em);
-  color: var(--accent);
-  text-shadow: var(--title-glow);
 }
 
 nav {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  align-items: center;
+  gap: 4px;
   flex: 1;
 }
 
-.nav-label {
-  padding: 14px 8px 6px;
+.rail-gap {
+  height: 8px;
 }
 
-.nav-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  text-align: left;
-  padding: 7px 10px;
+.rail-item {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
   border: 1px solid transparent;
+  border-radius: 6px;
   background: transparent;
-  color: var(--text);
-  font-size: 14px;
-  letter-spacing: 0.08em;
+  color: var(--muted);
 }
 
-.nav-item:hover:not(:disabled) {
+.rail-item svg {
+  width: 20px;
+  height: 20px;
+}
+
+button.rail-item:hover:not(:disabled) {
   box-shadow: none;
+  color: var(--text);
   border-color: var(--border);
 }
 
-.nav-item.active {
+.rail-item.active {
   border-color: var(--accent-dim);
-  background: linear-gradient(90deg, rgb(var(--accent-rgb) / 14%), rgb(var(--accent-rgb) / 3%));
+  background: linear-gradient(90deg, rgb(var(--accent-rgb) / 16%), rgb(var(--accent-rgb) / 4%));
   color: var(--accent);
   box-shadow: inset 0 0 14px rgb(var(--accent-rgb) / 10%);
 }
 
-.nav-text {
-  flex: 1;
+.rail-item[data-label]:hover::after {
+  content: attr(data-label);
+  position: absolute;
+  left: calc(100% + 10px);
+  top: 50%;
+  transform: translateY(-50%);
+  white-space: nowrap;
+  max-width: 360px;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  padding: 4px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--bg-raised);
+  backdrop-filter: blur(10px);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  letter-spacing: 0.03em;
+  pointer-events: none;
+  z-index: 10;
 }
 
-.tag {
+.count {
+  position: absolute;
+  top: 1px;
+  right: 0;
+  min-width: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
   font-family: var(--font-mono);
   font-size: 9.5px;
-  letter-spacing: 0.1em;
-  color: var(--muted);
+  line-height: 15px;
+  text-align: center;
+  color: var(--text);
+  background: var(--inset-bg);
+  border: 1px solid var(--border-strong);
 }
 
-.empty {
-  padding: 0 8px;
-  font-size: 13px;
+.count.hot {
+  color: var(--accent);
+  border-color: var(--accent-dim);
 }
 
-.status {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 10px 6px 0;
-  border-top: 1px solid var(--border);
-}
-
-.link-state {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
+.scan {
   color: var(--ok);
 }
 
-.link-state.bad {
+.scan.bad {
   color: var(--bad);
 }
 
-.dot {
+.link-dot {
+  position: absolute;
+  bottom: 6px;
+  right: 6px;
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: currentcolor;
   box-shadow: var(--dot-glow);
   animation: pulse 2s ease-in-out infinite;
-}
-
-.scan {
-  font-size: 11px;
-  padding: 3px 10px;
 }
 
 .main {
