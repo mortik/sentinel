@@ -1041,6 +1041,7 @@ onUnmounted(() => {
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  align-items: stretch;
   justify-content: space-between;
   gap: 18px;
 }
