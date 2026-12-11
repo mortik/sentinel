@@ -315,6 +315,9 @@ pub struct EpicChild {
     pub dropped: bool,
     /// Open pull requests that will close it.
     pub prs: Vec<Item>,
+    /// Every pull request linked to it, merged ones included.
+    #[serde(skip)]
+    pub linked_prs: Vec<(String, i64)>,
 }
 
 /// Your PR merged into its repo's default branch, with the CI of its merge commit.
@@ -504,7 +507,7 @@ const EPIC_CHILD_FIELDS: &str = r#"
   comments { totalCount }
   state stateReason closedAt
   subIssuesSummary { total completed }
-  closedByPullRequestsReferences(first: 2) { nodes {
+  closedByPullRequestsReferences(first: 5, includeClosedPrs: true) { nodes {
     __typename number title url isDraft createdAt updatedAt reviewDecision mergeable state
     author { login } repository { nameWithOwner }
     commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
@@ -594,22 +597,27 @@ fn checklist(body: &str) -> Vec<(bool, String)> {
 }
 
 fn parse_epic_child(n: &Value, depth: usize) -> Option<EpicChild> {
+    let linked = n
+        .pointer("/closedByPullRequestsReferences/nodes")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
     Some(EpicChild {
         item: parse_item(n)?,
         depth,
         closed: s(n, "/state") == "CLOSED",
         closed_at: n.get("closedAt").and_then(Value::as_str).map(String::from),
         dropped: matches!(s(n, "/stateReason").as_str(), "NOT_PLANNED" | "DUPLICATE"),
-        prs: n
-            .pointer("/closedByPullRequestsReferences/nodes")
-            .and_then(Value::as_array)
-            .map(|prs| {
-                prs.iter()
-                    .filter(|p| s(p, "/state") == "OPEN")
-                    .filter_map(parse_item)
-                    .collect()
-            })
-            .unwrap_or_default(),
+        prs: linked
+            .iter()
+            .filter(|p| s(p, "/state") == "OPEN")
+            .filter_map(parse_item)
+            .collect(),
+        linked_prs: linked
+            .iter()
+            .filter_map(parse_item)
+            .map(|p| (p.repo, p.number))
+            .collect(),
     })
 }
 
@@ -1100,16 +1108,20 @@ impl Gh {
     /// The epic's checklist, without lines about its sub-issues or their PRs.
     /// A line is done once ticked, or once its issue is closed or PR merged.
     async fn epic_tasks(&self, body: &str, repo: &str, children: &[EpicChild]) -> Vec<EpicTask> {
-        let same =
-            |i: &Item, r: &(String, i64)| i.number == r.1 && i.repo.eq_ignore_ascii_case(&r.0);
+        let same = |repo: &str, number: i64, r: &(String, i64)| {
+            number == r.1 && repo.eq_ignore_ascii_case(&r.0)
+        };
         let lines: Vec<_> = checklist(body)
             .into_iter()
             .map(|(done, text)| (done, mentioned(&text, repo), text))
             .filter(|(_, r, _)| {
                 !r.as_ref().is_some_and(|r| {
-                    children
-                        .iter()
-                        .any(|c| same(&c.item, r) || c.prs.iter().any(|p| same(p, r)))
+                    children.iter().any(|c| {
+                        same(&c.item.repo, c.item.number, r)
+                            || c.linked_prs
+                                .iter()
+                                .any(|(repo, number)| same(repo, *number, r))
+                    })
                 })
             })
             .collect();
@@ -2121,6 +2133,10 @@ mod tests {
                 (3, 1, false, false),
                 (2, 0, true, true)
             ]
+        );
+        assert_eq!(
+            out[0].linked_prs.iter().map(|p| p.1).collect::<Vec<_>>(),
+            vec![90, 91]
         );
         assert_eq!(
             out[0].prs.iter().map(|p| p.number).collect::<Vec<_>>(),
