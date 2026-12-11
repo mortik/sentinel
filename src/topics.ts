@@ -1,8 +1,14 @@
 import { reactive, ref } from "vue";
-import { api, on, type Config, type EpicTree, type Target, type Topic, type Topics } from "./api";
+import { api, on, type Config, type EpicTree, type Target, type Topic, type Todo, type Topics } from "./api";
 
 /** The epic you are working on, and the parked ones. */
 export const topics = ref<Topics>({ current: null, parked: [] });
+
+const todos = ref<Todo[]>([]);
+
+async function loadTodos() {
+  todos.value = await api.listTodos(true);
+}
 
 let started = false;
 
@@ -10,6 +16,8 @@ export function trackTopics() {
   if (started) return;
   started = true;
   void api.getTopics().then((t) => (topics.value = t));
+  void loadTodos();
+  void on("todos-changed", loadTodos);
   void on<Topics>("topics-changed", (t) => (topics.value = t));
 }
 
@@ -65,6 +73,24 @@ const epics = reactive(new Map<string, EpicState>());
 const EPIC_MAX_AGE = 3 * 60_000;
 
 export const epicState = (url: string) => epics.get(url) ?? null;
+
+export interface Tally {
+  label: string;
+  done: number;
+  total: number;
+}
+
+/** Finished against all, per kind of work in the epic; kinds it doesn't have are left out. */
+export function epicTally(url: string): Tally[] {
+  const tree = epics.get(url)?.tree;
+  if (!tree) return [];
+  const tally = (label: string, states: boolean[]) => ({ label, done: states.filter(Boolean).length, total: states.length });
+  return [
+    tally("Issues", tree.children.map((c) => c.closed)),
+    tally("Tasks", tree.tasks.map((t) => t.done)),
+    tally("Todos", todos.value.filter((t) => t.epic === url).map((t) => t.done)),
+  ].filter((t) => t.total);
+}
 
 export async function loadEpic(t: { url: string; repo: string; number: number }, force = false) {
   if (!epics.has(t.url)) epics.set(t.url, { tree: null, error: null, loading: false, at: 0 });

@@ -287,6 +287,19 @@ pub struct EpicTree {
     pub epic: Item,
     pub closed: bool,
     pub children: Vec<EpicChild>,
+    pub tasks: Vec<EpicTask>,
+}
+
+/// A checklist line of the epic's text that is not also a sub-issue.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EpicTask {
+    pub text: String,
+    pub done: bool,
+    /// Web address of the first issue or pull request the line mentions.
+    pub url: Option<String>,
+    /// That issue or pull request.
+    pub item: Option<Item>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -514,6 +527,70 @@ pub fn issue_ref(url: &str) -> Option<(String, i64)> {
     }
     let number = parts.next()?.split(['#', '?']).next()?.parse().ok()?;
     Some((format!("{owner}/{repo}"), number))
+}
+
+/// The first issue or pull request a text mentions, as `#1`, `owner/repo#1`
+/// or a web address. A bare `#1` is in `repo`.
+fn mentioned(text: &str, repo: &str) -> Option<(String, i64)> {
+    for word in text.split(|c: char| c.is_whitespace() || "()[]<>,;`*".contains(c)) {
+        if let Some((owner_repo, number)) = word.split_once('#') {
+            let digits: String = number.chars().take_while(char::is_ascii_digit).collect();
+            let number = digits.parse::<i64>();
+            match (owner_repo.split('/').count(), number) {
+                (_, Ok(n)) if owner_repo.is_empty() => return Some((repo.to_string(), n)),
+                (2, Ok(n)) => return Some((owner_repo.to_string(), n)),
+                _ => {}
+            }
+        }
+        if let Some(found) = issue_ref(&word.replacen("/pull/", "/issues/", 1)) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+/// Headings whose checklists say when the epic is done, not what is left to do.
+const CRITERIA_HEADINGS: [&str; 4] = ["done when", "acceptance", "definition of done", "akzeptanz"];
+
+/// The `- [ ]` lines of an issue's text as (ticked, text).
+fn checklist(body: &str) -> Vec<(bool, String)> {
+    let mut out = Vec::new();
+    let mut fenced = false;
+    let mut criteria = false;
+    for line in body.lines().map(str::trim) {
+        if line.starts_with("```") {
+            fenced = !fenced;
+        }
+        if fenced {
+            continue;
+        }
+        if line.starts_with('#') && line.trim_start_matches('#').starts_with(' ') {
+            let heading = line.to_lowercase();
+            criteria = CRITERIA_HEADINGS.iter().any(|h| heading.contains(h));
+            continue;
+        }
+        let bullet = line.strip_prefix(['-', '*', '+']).or_else(|| {
+            line.split_once(". ")
+                .filter(|(n, _)| n.parse::<u32>().is_ok())
+                .map(|(_, r)| r)
+        });
+        let Some(rest) = bullet.map(str::trim_start).filter(|_| !criteria) else {
+            continue;
+        };
+        let (done, text) = match (
+            rest.strip_prefix("[ ]"),
+            rest.strip_prefix("[x]").or(rest.strip_prefix("[X]")),
+        ) {
+            (Some(t), _) => (false, t),
+            (_, Some(t)) => (true, t),
+            _ => continue,
+        };
+        let text = text.replace(['`', '*'], "").trim().to_string();
+        if !text.is_empty() {
+            out.push((done, text));
+        }
+    }
+    out
 }
 
 fn parse_epic_child(n: &Value, depth: usize) -> Option<EpicChild> {
@@ -968,7 +1045,9 @@ impl Gh {
     /// Fetched level by level, asking for exactly as many children as each
     /// issue has: the rate limit charges for what a query could return.
     pub async fn epic_tree(&self, repo: &str, number: i64) -> Result<EpicTree> {
-        let root = self.issue_node(repo, number, EPIC_CHILD_FIELDS).await?;
+        let root = self
+            .issue_node(repo, number, &format!("{EPIC_CHILD_FIELDS} body"))
+            .await?;
         let mut below: HashMap<String, Vec<Value>> = HashMap::new();
         let mut level = vec![root.clone()];
         for _ in 0..EPIC_DEPTH {
@@ -1009,11 +1088,70 @@ impl Gh {
         }
         let mut children = Vec::new();
         flatten_epic(&s(&root, "/id"), 0, &below, &mut children);
+        let tasks = self.epic_tasks(&s(&root, "/body"), repo, &children).await;
         Ok(EpicTree {
+            tasks,
             epic: parse_item(&root).context("unreadable epic")?,
             closed: s(&root, "/state") == "CLOSED",
             children,
         })
+    }
+
+    /// The epic's checklist, without lines about its sub-issues or their PRs.
+    /// A line is done once ticked, or once its issue is closed or PR merged.
+    async fn epic_tasks(&self, body: &str, repo: &str, children: &[EpicChild]) -> Vec<EpicTask> {
+        let same =
+            |i: &Item, r: &(String, i64)| i.number == r.1 && i.repo.eq_ignore_ascii_case(&r.0);
+        let lines: Vec<_> = checklist(body)
+            .into_iter()
+            .map(|(done, text)| (done, mentioned(&text, repo), text))
+            .filter(|(_, r, _)| {
+                !r.as_ref().is_some_and(|r| {
+                    children
+                        .iter()
+                        .any(|c| same(&c.item, r) || c.prs.iter().any(|p| same(p, r)))
+                })
+            })
+            .collect();
+        let parts: Vec<String> = lines
+            .iter()
+            .enumerate()
+            .filter_map(|(i, (_, r, _))| {
+                let (repo, number) = r.as_ref()?;
+                let (owner, name) = repo.split_once('/')?;
+                Some(format!(
+                    r#"r{i}: repository(owner: {}, name: {}) {{ issueOrPullRequest(number: {number}) {{
+                      {ITEM_FIELDS}
+                      ... on Issue {{ issueState: state }}
+                      ... on PullRequest {{ prState: state }}
+                    }} }}"#,
+                    json!(owner),
+                    json!(name)
+                ))
+            })
+            .collect();
+        // One mention that leads nowhere fails the query; the list still shows.
+        let data = match parts.is_empty() {
+            true => Value::Null,
+            false => self
+                .graphql(&format!("query {{ {} }}", parts.join("\n")), json!({}))
+                .await
+                .unwrap_or_default(),
+        };
+        lines
+            .into_iter()
+            .enumerate()
+            .map(|(i, (ticked, r, text))| {
+                let n = &data[format!("r{i}")]["issueOrPullRequest"];
+                EpicTask {
+                    text,
+                    done: ticked || s(n, "/issueState") == "CLOSED" || s(n, "/prState") == "MERGED",
+                    url: r
+                        .map(|(repo, number)| format!("https://github.com/{repo}/issues/{number}")),
+                    item: parse_item(n),
+                }
+            })
+            .collect()
     }
 
     pub async fn add_sub_issue(&self, repo: &str, number: i64, url: &str) -> Result<()> {
@@ -1929,6 +2067,29 @@ mod tests {
     }
 
     #[test]
+    fn checklist_reads_work_and_skips_criteria() {
+        let body = "## Work\n- [x] Page `transitions` (#6706)\n  * [ ] Raffle draw\n1. [X] Third\n- plain\n```\n- [ ] code\n```\n## Done when\n- [ ] All merged\n## Later\n- [ ] More";
+        assert_eq!(
+            checklist(body),
+            vec![
+                (true, "Page transitions (#6706)".to_string()),
+                (false, "Raffle draw".to_string()),
+                (true, "Third".to_string()),
+                (false, "More".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn mentions_in_checklist_lines() {
+        let m = |t: &str| mentioned(t, "o/r").map(|(r, n)| format!("{r}#{n}"));
+        assert_eq!(m("Opens (#6709). Then #6714").as_deref(), Some("o/r#6709"));
+        assert_eq!(m("see a/b#3").as_deref(), Some("a/b#3"));
+        assert_eq!(m("https://github.com/a/b/pull/7").as_deref(), Some("a/b#7"));
+        assert_eq!(m("C# and colour #fff"), None);
+    }
+
+    #[test]
     fn epic_children_come_in_reading_order() {
         let issue = |id: &str, number: i64, state: &str| {
             json!({
@@ -1973,17 +2134,22 @@ mod tests {
         let gh = Gh::new(resolve_token(None).await.unwrap(), None);
         for (repo, number) in [
             ("fleetyards/fleetyards", 4959),
+            ("fleetyards/fleetyards", 6721),
             ("101skills-gmbh/fobizz-rails", 4199),
         ] {
             let t = gh.epic_tree(repo, number).await.unwrap();
             println!(
-                "{} {:?}: {} below, {} open, depth {:?}, prs {}",
+                "{} {:?}: {} below, {} open, depth {:?}, prs {}, tasks {:?}",
                 t.epic.title,
                 t.epic.sub_issues,
                 t.children.len(),
                 t.children.iter().filter(|c| !c.closed).count(),
                 t.children.iter().map(|c| c.depth).max(),
-                t.children.iter().map(|c| c.prs.len()).sum::<usize>()
+                t.children.iter().map(|c| c.prs.len()).sum::<usize>(),
+                t.tasks
+                    .iter()
+                    .map(|k| (&k.text, k.done, k.item.as_ref().map(|i| &i.kind)))
+                    .collect::<Vec<_>>()
             );
         }
         println!("{:?}", gh.health().rate_remaining);

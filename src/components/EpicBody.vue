@@ -2,9 +2,9 @@
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { api, githubProblem, on, stateBadges, timeAgo, type Config, type EpicChild, type Run, type Target, type Topic } from "../api";
+import { api, githubProblem, on, stateBadges, timeAgo, type Config, type EpicChild, type Item, type Run, type Target, type Topic } from "../api";
 import { useClaudeItems } from "../claudeItems";
-import { epicState, loadEpic, targetOfRepo } from "../topics";
+import { epicState, epicTally, loadEpic, targetOfRepo } from "../topics";
 import AskPanel, { type Asking } from "./AskPanel.vue";
 import TodoPanel from "./TodoPanel.vue";
 
@@ -18,6 +18,11 @@ const target = computed(
   () => props.config.targets.find((t) => t.id === props.topic.targetId) ?? targetOfRepo(props.config, props.topic.repo),
 );
 
+const tally = computed(() => epicTally(props.topic.url));
+const openTasks = computed(() => tree.value?.tasks.filter((t) => !t.done) ?? []);
+const doneTasks = computed(() => tree.value?.tasks.filter((t) => t.done) ?? []);
+const openCount = computed(() => openItems.value.length + openTasks.value.length);
+const doneCount = computed(() => doneItems.value.length + doneTasks.value.length);
 const openItems = computed(() => tree.value?.children.filter((c) => !c.closed) ?? []);
 const doneItems = computed(() =>
   (tree.value?.children.filter((c) => c.closed) ?? []).sort((a, b) => (b.closedAt ?? "").localeCompare(a.closedAt ?? "")),
@@ -54,11 +59,11 @@ const asking = ref<Asking | null>(null);
 const opening = ref<string | null>(null);
 const error = ref<string | null>(null);
 
-function ask(c: EpicChild) {
+function ask(c: Item) {
   asking.value = { item: c, repo: c.repo, prompt: "" };
 }
 
-async function openClaude(c: EpicChild) {
+async function openClaude(c: Item) {
   const r = claude.resumable(c);
   if (!r) return ask(c);
   if (r.kind === "run") return emit("open-run", r.id);
@@ -73,7 +78,7 @@ async function openClaude(c: EpicChild) {
   }
 }
 
-function claudeLabel(c: EpicChild) {
+function claudeLabel(c: Item) {
   if (opening.value === c.url) return "Opening…";
   const kind = claude.resumable(c)?.kind;
   return kind === "run" ? "Open run" : kind === "terminal" ? "Resume" : "Claude";
@@ -98,6 +103,15 @@ onUnmounted(() => unlisten.forEach((u) => u()));
 
 <template>
   <div class="body">
+    <div v-if="tally.length" class="tally" role="status">
+      <div v-for="t in tally" :key="t.label" class="tally-item">
+        <strong>{{ t.label }}</strong>
+        <span class="progress" aria-hidden="true"><span :style="{ width: (t.done / t.total) * 100 + '%' }" /></span>
+        <span>{{ t.done }} finished</span>
+        <span class="muted">{{ t.total - t.done }} open</span>
+      </div>
+    </div>
+
     <p v-if="topic.note" class="muted note">Left off: {{ topic.note }}</p>
 
     <div v-if="state?.error" class="error">{{ githubProblem(state.error, "scan") }}</div>
@@ -121,11 +135,11 @@ onUnmounted(() => unlisten.forEach((u) => u()));
         <section>
           <div class="row card-head">
             <h2>Open</h2>
-            <span class="count">{{ openItems.length }}</span>
+            <span class="count">{{ openCount }}</span>
           </div>
           <p v-if="!tree && !state?.error" class="none muted">Loading the epic…</p>
-          <p v-else-if="tree && !tree.children.length" class="none muted">This epic has no sub-issues yet.</p>
-          <p v-else-if="tree && !openItems.length" class="none muted">Everything is done.</p>
+          <p v-else-if="tree && !tree.children.length && !tree.tasks.length" class="none muted">This epic has no sub-issues or checklist yet.</p>
+          <p v-else-if="tree && !openCount" class="none muted">Everything is done.</p>
           <ul>
             <li v-for="c in openItems" :key="c.url" class="item" :style="{ paddingLeft: `${16 + c.depth * 22}px` }">
               <div class="main">
@@ -150,13 +164,33 @@ onUnmounted(() => unlisten.forEach((u) => u()));
                 <button v-if="claude.resumable(c)" title="New Claude prompt for this item" @click="ask(c)">+</button>
               </span>
             </li>
+            <li v-for="t in openTasks" :key="t.text" class="item">
+              <div class="main">
+                <div v-if="t.url" class="title" role="link" tabindex="0" @click="openUrl(t.url)" @keydown.enter="openUrl(t.url)">{{ t.text }}</div>
+                <div v-else class="title plain">{{ t.text }}</div>
+                <div class="meta muted">
+                  <span class="badge">checklist</span>
+                  <template v-if="t.item">
+                    <span class="mono">{{ t.item.kind === "pr" ? "PR " : "" }}#{{ t.item.number }}</span>
+                    <span v-if="t.item.isDraft" class="badge">draft</span>
+                    <span v-for="b in stateBadges(t.item)" :key="b.text" class="badge" :class="b.cls" :title="b.title">{{ b.text }}</span>
+                  </template>
+                </div>
+              </div>
+              <span v-if="target && t.item" class="claude-btns">
+                <button :class="{ live: claude.resumable(t.item) }" :title="claude.claudeTitle(t.item)" :disabled="opening === t.item.url" @click="openClaude(t.item)">
+                  {{ claudeLabel(t.item) }}
+                </button>
+                <button v-if="claude.resumable(t.item)" title="New Claude prompt for this item" @click="ask(t.item)">+</button>
+              </span>
+            </li>
           </ul>
         </section>
 
-        <section v-if="doneItems.length">
+        <section v-if="doneCount">
           <button class="row card-head fold" :aria-expanded="showDone" @click="showDone = !showDone">
             <h2>Done</h2>
-            <span class="count">{{ doneItems.length }}</span>
+            <span class="count">{{ doneCount }}</span>
             <span class="spacer" />
             <span class="muted">{{ showDone ? "Hide" : "Show" }}</span>
           </button>
@@ -168,6 +202,18 @@ onUnmounted(() => unlisten.forEach((u) => u()));
                   <span class="mono">{{ manyRepos ? c.repo.split("/")[1] : "" }}#{{ c.number }}</span>
                   <span v-if="c.closedAt">{{ timeAgo(c.closedAt) }} ago</span>
                   <span v-if="c.dropped" class="badge">not planned</span>
+                </div>
+              </div>
+            </li>
+            <li v-for="t in doneTasks" :key="t.text" class="item done">
+              <div class="main">
+                <div v-if="t.url" class="title" role="link" tabindex="0" @click="openUrl(t.url)" @keydown.enter="openUrl(t.url)">{{ t.text }}</div>
+                <div v-else class="title plain">{{ t.text }}</div>
+                <div class="meta muted">
+                  <span class="badge">checklist</span>
+                  <template v-if="t.item">
+                    <span class="mono">{{ t.item.kind === "pr" ? "PR " : "" }}#{{ t.item.number }}</span>
+                  </template>
                 </div>
               </div>
             </li>
@@ -201,6 +247,32 @@ onUnmounted(() => unlisten.forEach((u) => u()));
 
 .note {
   margin: 0;
+}
+
+.tally {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 28px;
+}
+
+.tally-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.progress {
+  width: 80px;
+  height: 5px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+}
+
+.progress > span {
+  display: block;
+  height: 100%;
+  background: var(--ok);
 }
 
 /* Flat inside the section's own panel. */
@@ -301,6 +373,10 @@ ul {
   line-height: 1.3;
   overflow-wrap: anywhere;
   cursor: pointer;
+}
+
+.title.plain {
+  cursor: default;
 }
 
 .done .title {

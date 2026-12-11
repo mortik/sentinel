@@ -246,7 +246,16 @@ export interface EpicChild extends Item {
   prs: Item[];
 }
 
+/** A checklist line of the epic's text that is not also a sub-issue. */
+export interface EpicTask {
+  text: string;
+  done: boolean;
+  url: string | null;
+  item: Item | null;
+}
+
 export interface EpicTree {
+  tasks: EpicTask[];
   epic: Item;
   closed: boolean;
   children: EpicChild[];

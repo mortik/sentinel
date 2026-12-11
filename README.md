@@ -55,11 +55,12 @@ The section at the top of every dashboard shows the epic you are working on; oth
 
 *Work on* in the Epics card picks an epic too. The section, which *Hide* folds to its heading, shows:
 
+- **Status**: finished against open issues, checklist tasks and todos
 - **Open**: every issue below the epic that is not closed, at any level and across repos, with its open PRs, their state and a *Claude* button
 - **Done**: the closed ones, latest first
 - **Todos**: your own, kept in Sentinel. *Issue* turns one into a sub-issue of the epic
 
-The progress counts the epic's direct sub-issues, as GitHub does. An open epic is read again at most every three minutes.
+Tasks are the checklist lines in the epic's text, except those under headings like *Done when* or *Acceptance criteria*, and those about one of its sub-issues. A task is finished once ticked, or once the issue it mentions first is closed or the pull request merged. The progress in the heading counts issues at every level, tasks and todos together. An open epic is read again at most every three minutes.
 
 ## Claude runs
 

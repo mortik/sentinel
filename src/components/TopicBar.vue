@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { api, githubProblem, on, type Config, type Item, type Topic } from "../api";
-import { drop, epicState, loadEpic, park, setNote, targetOfRepo, topicOf, topics, trackTopics, workOn } from "../topics";
+import { drop, epicState, epicTally, loadEpic, park, setNote, targetOfRepo, topicOf, topics, trackTopics, workOn } from "../topics";
 
 const props = defineProps<{ config: Config; embedded?: boolean }>();
 const emit = defineEmits<{ "open-epic": [topic: Topic] }>();
@@ -12,19 +12,16 @@ trackTopics();
 const current = computed(() => topics.value.current);
 const state = computed(() => (current.value ? epicState(current.value.url) : null));
 const title = computed(() => state.value?.tree?.epic.title ?? current.value?.title ?? "");
-const progress = computed(() => state.value?.tree?.epic.subIssues ?? null);
-const todoCount = ref(0);
-
-async function countTodos() {
-  const url = current.value?.url;
-  todoCount.value = url ? (await api.listTodos(false)).filter((t) => t.epic === url).length : 0;
-}
+const progress = computed(() => {
+  const tallies = current.value ? epicTally(current.value.url) : [];
+  const sum = (key: "done" | "total") => tallies.reduce((n, t) => n + t[key], 0);
+  return { done: sum("done"), total: sum("total") };
+});
 
 watch(
   () => current.value?.url,
   () => {
     if (current.value) void loadEpic(current.value);
-    void countTodos();
   },
   { immediate: true },
 );
@@ -141,7 +138,6 @@ const unlisten: UnlistenFn[] = [];
 onMounted(async () => {
   window.addEventListener("keydown", onKey);
   window.addEventListener("pointerdown", onPointer);
-  unlisten.push(await on("todos-changed", countTodos));
   unlisten.push(await on("poll-done", () => current.value && void loadEpic(current.value)));
 });
 onUnmounted(() => {
@@ -160,11 +156,10 @@ onUnmounted(() => {
         <button v-else class="topic" :title="current.note ? `Left off: ${current.note}` : 'Show it on the dashboard'" @click="emit('open-epic', current)">
           {{ title }}
         </button>
-        <template v-if="progress?.total">
-          <span class="progress" aria-hidden="true"><span :style="{ width: (progress.completed / progress.total) * 100 + '%' }" /></span>
-          <span class="mono nowrap">{{ progress.completed }} of {{ progress.total }} done</span>
+        <template v-if="progress.total">
+          <span class="progress" aria-hidden="true"><span :style="{ width: (progress.done / progress.total) * 100 + '%' }" /></span>
+          <span class="mono nowrap">{{ progress.done }} of {{ progress.total }} done</span>
         </template>
-        <span v-if="todoCount" class="mono muted nowrap">{{ todoCount }} todo{{ todoCount === 1 ? "" : "s" }}</span>
         <span v-if="state?.tree?.closed" class="badge ok">closed</span>
       </template>
       <span v-else class="muted">nothing picked</span>
