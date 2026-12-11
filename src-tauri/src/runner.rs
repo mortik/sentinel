@@ -170,21 +170,22 @@ fn is_own_worktree(path: &Path) -> bool {
 }
 
 /// `interactive` is a terminal session: it may borrow a PR's worktree even
-/// with uncommitted changes, since you are there to see them.
+/// with uncommitted changes, since you are there to see them. Also returns the
+/// checkout's setup command when the worktree is new and still needs it.
 async fn prepare_worktree(
     state: &Shared,
     target: &Target,
     run: &mut Run,
     token: &str,
     interactive: bool,
-) -> Result<PathBuf> {
+) -> Result<(PathBuf, Option<String>)> {
     if let Some(existing) = run
         .worktree
         .as_ref()
         .map(PathBuf::from)
         .filter(|p| p.exists())
     {
-        return Ok(existing);
+        return Ok((existing, None));
     }
     let checkout = target.checkout(&run.repo).unwrap_or_default();
     let base = if checkout.path.trim().is_empty() {
@@ -212,7 +213,7 @@ async fn prepare_worktree(
                 "system",
                 &format!("Using the existing worktree {shown} on {head}"),
             );
-            return Ok(existing);
+            return Ok((existing, None));
         }
         log(
             state,
@@ -297,10 +298,8 @@ async fn prepare_worktree(
             run.branch.as_deref().unwrap_or("?")
         ),
     );
-    if !checkout.setup.trim().is_empty() {
-        run_hook(state, &run.id, &path, &checkout.setup, token).await;
-    }
-    Ok(path)
+    let setup = Some(checkout.setup).filter(|s| !s.trim().is_empty());
+    Ok((path, setup))
 }
 
 /// Where this repo keeps its worktrees: the configured dir, else the common
@@ -695,15 +694,19 @@ pub async fn open_in_terminal(
     }
 
     let token = state.gh_token().await?;
-    let dir = prepare_worktree(state, &target, &mut run, &token, true).await?;
+    let (dir, setup) = prepare_worktree(state, &target, &mut run, &token, true).await?;
     let session_id = uuid::Uuid::new_v4().to_string();
-    let command = crate::terminal::claude_command(
+    let mut command = crate::terminal::claude_command(
         &cfg.claude_bin,
         &target,
         &run,
         first_prompt.as_deref(),
         Some(&session_id),
     );
+    // Setup can take minutes; in the terminal its progress shows.
+    if let Some(setup) = setup {
+        command = crate::terminal::after_setup(&setup, &command);
+    }
     crate::terminal::open(&cfg.terminal, &dir, &command, &crate::terminal::title(&run)).await?;
     crate::sessions::remember(
         state,
@@ -739,7 +742,10 @@ async fn execute(
     )
     .await?;
     let token = state.gh_token().await?;
-    let dir = prepare_worktree(state, target, run, &token, false).await?;
+    let (dir, setup) = prepare_worktree(state, target, run, &token, false).await?;
+    if let Some(setup) = setup {
+        run_hook(state, &run.id, &dir, &setup, &token).await;
+    }
     run.worktree = Some(dir.to_string_lossy().to_string());
     run.status = "running".into();
     state.db.update_run(run)?;
