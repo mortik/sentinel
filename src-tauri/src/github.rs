@@ -471,6 +471,33 @@ const ISSUE_FIELDS: &str = r#"
   comments { totalCount }
 "#;
 
+/// Whether the default branch passed on any commit after the merge. The tip
+/// alone won't do: its checks are pending after every push. Follows first
+/// parents, since history also lists commits that only passed on a side branch.
+fn green_since_merge(n: &Value) -> bool {
+    let target = "/repository/defaultBranchRef/target";
+    let merge = s(n, "/mergeCommit/oid");
+    let commits = n
+        .pointer(&format!("{target}/history/nodes"))
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let mut oid = s(n, &format!("{target}/oid"));
+    for c in commits {
+        if oid == merge {
+            return false;
+        }
+        if s(c, "/oid") != oid {
+            continue;
+        }
+        if s(c, "/statusCheckRollup/state") == "SUCCESS" {
+            return true;
+        }
+        oid = s(c, "/parents/nodes/0/oid");
+    }
+    false
+}
+
 fn merged_status(n: &Value) -> Option<&'static str> {
     let state = |ptr: &str| n.pointer(ptr).and_then(Value::as_str);
     let red = |st: Option<&str>| matches!(st, Some("FAILURE" | "ERROR"));
@@ -483,9 +510,7 @@ fn merged_status(n: &Value) -> Option<&'static str> {
                 "/mergeCommit/parents/nodes/0/statusCheckRollup/state",
             )) {
                 "alreadyRed"
-            } else if state("/repository/defaultBranchRef/target/statusCheckRollup/state")
-                == Some("SUCCESS")
-            {
+            } else if green_since_merge(n) {
                 "fixed"
             } else {
                 "red"
@@ -944,7 +969,7 @@ impl Gh {
                 r#"query($q: String!) {
                   search(type: ISSUE, query: $q, first: 30) { nodes { ... on PullRequest {
                     number title url mergedAt baseRefName
-                    repository { nameWithOwner defaultBranchRef { name target { ... on Commit { oid statusCheckRollup { state } } } } }
+                    repository { nameWithOwner defaultBranchRef { name target { ... on Commit { oid history(first: 20) { nodes { oid statusCheckRollup { state } parents(first: 1) { nodes { oid } } } } } } } }
                     mergeCommit { oid statusCheckRollup { state } parents(first: 1) { nodes { statusCheckRollup { state } } } }
                   } } }
                 }"#,
@@ -1914,40 +1939,90 @@ mod tests {
         assert!(rereview(&pr(json!([]), json!([]), "2026-12-02T08:00:00Z"), "mortik").is_none());
     }
 
-    fn merged(merge: &str, parent: &str, head: &str) -> Value {
+    /// `since` holds the states of the commits after the merge, newest first.
+    fn merged(merge: &str, parent: &str, since: &[&str]) -> Value {
+        let oid = |i: usize| {
+            if i == since.len() {
+                "abc".to_string()
+            } else {
+                format!("c{i}")
+            }
+        };
+        let mut history: Vec<Value> = since
+            .iter()
+            .enumerate()
+            .map(|(i, st)| {
+                json!({ "oid": oid(i), "statusCheckRollup": { "state": st },
+                    "parents": { "nodes": [{ "oid": oid(i + 1) }] } })
+            })
+            .collect();
+        history.push(
+            json!({ "oid": "abc", "statusCheckRollup": { "state": merge },
+            "parents": { "nodes": [{ "oid": "before" }] } }),
+        );
+        history.push(json!({ "oid": "before", "statusCheckRollup": { "state": parent } }));
         json!({
             "mergeCommit": { "oid": "abc", "statusCheckRollup": { "state": merge },
                 "parents": { "nodes": [{ "statusCheckRollup": { "state": parent } }] } },
-            "repository": { "defaultBranchRef": { "name": "main", "target": { "statusCheckRollup": { "state": head } } } }
+            "repository": { "defaultBranchRef": { "name": "main", "target": { "oid": oid(0), "history": { "nodes": history } } } }
         })
     }
 
     #[test]
     fn merged_status_blames_only_a_merge_that_broke_main() {
         assert_eq!(
-            merged_status(&merged("FAILURE", "SUCCESS", "FAILURE")),
+            merged_status(&merged("FAILURE", "SUCCESS", &["FAILURE"])),
             Some("red")
         );
         assert_eq!(
-            merged_status(&merged("FAILURE", "SUCCESS", "PENDING")),
+            merged_status(&merged("FAILURE", "SUCCESS", &["PENDING"])),
             Some("red")
         );
         assert_eq!(
-            merged_status(&merged("FAILURE", "FAILURE", "FAILURE")),
+            merged_status(&merged("FAILURE", "FAILURE", &[])),
             Some("alreadyRed")
         );
         assert_eq!(
-            merged_status(&merged("ERROR", "SUCCESS", "SUCCESS")),
+            merged_status(&merged("ERROR", "SUCCESS", &["SUCCESS"])),
             Some("fixed")
         );
         assert_eq!(
-            merged_status(&merged("PENDING", "SUCCESS", "SUCCESS")),
+            merged_status(&merged("PENDING", "SUCCESS", &["SUCCESS"])),
             Some("pending")
         );
         assert_eq!(
-            merged_status(&merged("SUCCESS", "FAILURE", "SUCCESS")),
+            merged_status(&merged("SUCCESS", "FAILURE", &["SUCCESS"])),
             Some("green")
         );
         assert_eq!(merged_status(&json!({})), None);
+    }
+
+    #[test]
+    fn merged_status_counts_any_green_since_the_merge() {
+        assert_eq!(
+            merged_status(&merged("FAILURE", "SUCCESS", &[])),
+            Some("red")
+        );
+        assert_eq!(
+            merged_status(&merged(
+                "FAILURE",
+                "SUCCESS",
+                &["PENDING", "FAILURE", "SUCCESS"]
+            )),
+            Some("fixed")
+        );
+    }
+
+    #[test]
+    fn merged_status_ignores_green_side_branch_commits() {
+        let mut n = merged("FAILURE", "SUCCESS", &["PENDING"]);
+        n.pointer_mut("/repository/defaultBranchRef/target/history/nodes")
+            .and_then(Value::as_array_mut)
+            .unwrap()
+            .insert(
+                1,
+                json!({ "oid": "side", "statusCheckRollup": { "state": "SUCCESS" } }),
+            );
+        assert_eq!(merged_status(&n), Some("red"));
     }
 }
