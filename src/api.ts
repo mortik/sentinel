@@ -816,3 +816,18 @@ export const scheduleTemplates: { key: string; label: string; make: (s: Schedule
   },
   { key: "blank", label: "Blank prompt", make: (s) => ({ ...s, name: "New schedule" }) },
 ];
+
+/** Only states that ask for attention; green checks and a pending review are the quiet default. */
+export function stateBadges(i: Item) {
+  if (i.kind !== "pr") return [];
+  if (readyToMerge(i)) return [{ cls: "ok", text: "ready to merge", title: "Checks green, approved or no review needed, no conflict" }];
+  const badges: { cls: string; text: string; title?: string }[] = [];
+  if (i.reviewDecision === "APPROVED") badges.push({ cls: "ok", text: "approved" });
+  if (i.reviewDecision === "CHANGES_REQUESTED") badges.push({ cls: "bad", text: "changes requested" });
+  if (checksFailing(i)) badges.push({ cls: "bad", text: "checks failing" });
+  if (i.checks === "PENDING" || i.checks === "EXPECTED") badges.push({ cls: "warn", text: "checks running" });
+  if (i.mergeable === "CONFLICTING") badges.push({ cls: "bad", text: "conflict", title: "Merge conflict with the base branch" });
+  const merge = mergeBadge(i);
+  if (merge) badges.push(merge);
+  return badges;
+}

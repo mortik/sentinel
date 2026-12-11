@@ -1,14 +1,13 @@
 <script setup lang="ts">
 import { cached } from "../pageCache";
-import { enterToSend } from "../enterToSend";
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch, type Directive } from "vue";
+import { computed, onMounted, onUnmounted, reactive, ref, watch, type Directive } from "vue";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   api,
   checksFailing,
   inboxPresets,
-  mergeBadge,
+  stateBadges,
   on,
   readyToMerge,
   timeAgo,
@@ -22,16 +21,16 @@ import {
   type Overview,
   type Run,
   type Target,
-  terminalName,
   githubProblem,
   isRateLimit,
-  type TerminalSession,
 } from "../api";
+import AskPanel, { type Asking } from "./AskPanel.vue";
 import TodoPanel from "./TodoPanel.vue";
 import InboxCard from "./InboxCard.vue";
 import StatsView from "./StatsView.vue";
 import BootRadar from "./BootRadar.vue";
 import NavIcon from "./NavIcon.vue";
+import { PROMPT, useClaudeItems } from "../claudeItems";
 import { canWatchGreen, toggleWatchGreen, watchedGreen } from "../greenWatch";
 
 const props = defineProps<{
@@ -71,9 +70,8 @@ const hasCalendar = computed(() => googleConnected.value || props.config.calenda
 const calendar = cached<{ events: CalendarEvent[]; error: string | null }>(() => "calendar", { events: [], error: null });
 const loading = ref(false);
 const error = ref<string | null>(null);
-const asking = ref<{ item: Item | null; inbox?: InboxItem; repo: string; prompt: string } | null>(null);
-const starting = ref<"run" | "terminal" | null>(null);
-const startError = ref<string | null>(null);
+const asking = ref<Asking | null>(null);
+const askCount = ref(0);
 let unlisten: UnlistenFn | undefined;
 let unlistenSessions: UnlistenFn | undefined;
 
@@ -424,12 +422,6 @@ const sectorRuns = computed(() => {
     .slice(0, RUN_MAX);
 });
 
-const PROMPT = {
-  review: "Review this pull request. Point out bugs and risky changes, with file:line references.",
-  fixCi: "Fix the failing CI checks on this PR and push the fix to its branch.",
-  address: "Address the unresolved review comments on this PR and push the changes.",
-};
-
 // The one next step a row's state calls for, started without the dialog.
 function quickAction(i: Item, card: string) {
   if (i.kind !== "pr") return null;
@@ -450,41 +442,11 @@ function quickAction(i: Item, card: string) {
 
 const quickStarting = ref<string | null>(null);
 
-const terminalSessions = ref<TerminalSession[]>([]);
-
-async function loadSessions() {
-  terminalSessions.value = await api.terminalSessions(props.target.id).catch(() => []);
-}
-
-const sameRepo = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-
-function sessionFor(repo: string, number: number | null) {
-  return terminalSessions.value.find((s) => sameRepo(s.repo, repo) && s.number === number) ?? null;
-}
-
-// Runs on the item that can still be picked up: running, or with their worktree in place. Newest first.
-function openRunsFor(repo: string, number: number | null) {
-  return props.runs.filter(
-    (r) =>
-      r.targetId === props.target.id &&
-      sameRepo(r.repo, repo) &&
-      r.number === number &&
-      (r.worktree || r.status === "running" || r.status === "queued"),
-  );
-}
+const claudeItems = useClaudeItems(props);
+const { loadSessions, openRunsFor, resumable, claudeTitle } = claudeItems;
 
 function quickRun(i: Item, prompt: string) {
   return openRunsFor(i.repo, i.number).find((r) => r.prompt === prompt) ?? null;
-}
-
-// What the Claude button picks up instead of a new prompt: a running run,
-// then a terminal session, then a finished run whose worktree is still there.
-function resumable(i: Item): { kind: "run"; id: string } | { kind: "terminal" } | null {
-  const runs = openRunsFor(i.repo, i.number);
-  const active = runs.find((r) => r.status === "running" || r.status === "queued");
-  if (active) return { kind: "run", id: active.id };
-  if (sessionFor(i.repo, i.number)) return { kind: "terminal" };
-  return runs[0] ? { kind: "run", id: runs[0].id } : null;
 }
 
 const resuming = ref<string | null>(null);
@@ -504,19 +466,6 @@ async function claude(i: Item) {
   }
 }
 
-function claudeTitle(i: Item) {
-  const runs = openRunsFor(i.repo, i.number).length;
-  const session = sessionFor(i.repo, i.number);
-  const parts = [
-    runs ? `${runs} open run${runs === 1 ? "" : "s"}` : "",
-    session ? `a ${terminalName(props.config.terminal)} session` : "",
-  ].filter(Boolean);
-  const r = resumable(i);
-  if (!r) return "Start a Claude run on this item";
-  const action = r.kind === "run" ? "Opens the latest run" : `Reopens the session in ${terminalName(props.config.terminal)}`;
-  return `Has ${parts.join(" and ")}. ${action}; + starts something new`;
-}
-
 async function startQuick(i: Item, prompt: string) {
   const existing = quickRun(i, prompt);
   if (existing) {
@@ -534,27 +483,6 @@ async function startQuick(i: Item, prompt: string) {
     quickStarting.value = null;
   }
 }
-
-const presets = computed(() => {
-  if (asking.value?.inbox) return inboxPresets;
-  const item = asking.value?.item;
-  if (!item) return ["Summarise what is going on in this repository right now."];
-  if (item.kind === "pr" && item.author === "dependabot")
-    return [
-      "Check this dependency update: read the changelog for breaking changes, check how we use the package, and say whether it is safe to merge.",
-      "Fix what breaks with this dependency update and push the fix to its branch.",
-    ];
-  if (item.kind === "pr")
-    return [
-      PROMPT.review,
-      PROMPT.fixCi,
-      PROMPT.address,
-    ];
-  return [
-    "Triage this issue: is it clear, reproducible, and where in the code would the fix go?",
-    "Implement this issue on a new branch, run the relevant tests, push and open a draft PR.",
-  ];
-});
 
 // The app's GitHub link problem and this page's own load error, once each.
 const notices = computed(() => {
@@ -638,10 +566,9 @@ function cardRefreshing(card: Card) {
 }
 
 function ask(item: Item | null) {
-  startError.value = null;
   const repo = item?.repo ?? (props.target.scope.includes("/") ? props.target.scope : Object.keys(props.target.repoPaths)[0] ?? "");
   asking.value = { item, repo, prompt: "" };
-  nextTick(() => document.querySelector<HTMLTextAreaElement>(".ask textarea")?.focus({ preventScroll: true }));
+  askCount.value++;
 }
 
 function askInbox(item: InboxItem) {
@@ -649,15 +576,6 @@ function askInbox(item: InboxItem) {
   if (!asking.value) return;
   asking.value.inbox = item;
   asking.value.prompt = inboxPresets[1];
-}
-
-// The item's full record, discussion included, rides along with the request.
-async function inboxContext() {
-  const inbox = asking.value?.inbox;
-  if (!inbox) return undefined;
-  const context = await api.inboxContext(inbox.id);
-  await api.setInboxState([inbox.id], { read: true });
-  return context;
 }
 
 function investigate(incident: ErrorIncident) {
@@ -674,59 +592,6 @@ function investigate(incident: ErrorIncident) {
   ]
     .filter(Boolean)
     .join(" ");
-}
-
-async function start() {
-  if (!asking.value || starting.value || !asking.value.prompt.trim() || !asking.value.repo.includes("/")) return;
-  starting.value = "run";
-  startError.value = null;
-  try {
-    const { item, repo, prompt } = asking.value;
-    const run = await api.startRun(props.target.id, repo, item?.number ?? null, prompt, await inboxContext());
-    asking.value = null;
-    emit("run-started", run);
-  } catch (e) {
-    startError.value = String(e);
-  } finally {
-    starting.value = null;
-  }
-}
-
-async function startInTerminal() {
-  if (!asking.value || starting.value || !asking.value.repo.includes("/")) return;
-  starting.value = "terminal";
-  startError.value = null;
-  try {
-    const { item, repo, prompt } = asking.value;
-    const context = await inboxContext();
-    await api.startTerminal(props.target.id, repo, item?.number ?? null, [prompt.trim(), context].filter(Boolean).join("\n\n"));
-    asking.value = null;
-    await loadSessions();
-  } catch (e) {
-    startError.value = String(e);
-  } finally {
-    starting.value = null;
-  }
-}
-
-function checkoutOf(repo: string): string | null {
-  const key = Object.keys(props.target.repoPaths).find((k) => k.toLowerCase() === repo.toLowerCase());
-  return key ? props.target.repoPaths[key].path : null;
-}
-
-// Only states that ask for attention; green checks and a pending review are the quiet default.
-function stateBadges(i: Item) {
-  if (i.kind !== "pr") return [];
-  if (readyToMerge(i)) return [{ cls: "ok", text: "ready to merge", title: "Checks green, approved or no review needed, no conflict" }];
-  const badges: { cls: string; text: string; title?: string }[] = [];
-  if (i.reviewDecision === "APPROVED") badges.push({ cls: "ok", text: "approved" });
-  if (i.reviewDecision === "CHANGES_REQUESTED") badges.push({ cls: "bad", text: "changes requested" });
-  if (checksFailing(i)) badges.push({ cls: "bad", text: "checks failing" });
-  if (i.checks === "PENDING" || i.checks === "EXPECTED") badges.push({ cls: "warn", text: "checks running" });
-  if (i.mergeable === "CONFLICTING") badges.push({ cls: "bad", text: "conflict", title: "Merge conflict with the base branch" });
-  const merge = mergeBadge(i);
-  if (merge) badges.push(merge);
-  return badges;
 }
 
 const LABEL_MAX = 2;
@@ -794,64 +659,18 @@ onUnmounted(() => {
 
     <StatsView v-if="mode === 'stats'" :target="target" />
     <template v-else>
-    <div v-if="asking" class="ask panel">
-      <div class="row">
-        <strong v-if="asking.item">{{ asking.item.repo }}#{{ asking.item.number }} — {{ asking.item.title }}</strong>
-        <template v-else-if="asking.inbox">
-          <strong class="inbox-title">Claude on: {{ asking.inbox.title || asking.inbox.body.slice(0, 80) }}</strong>
-          <input v-model="asking.repo" placeholder="owner/repo" class="repo-input" />
-        </template>
-        <template v-else>
-          <strong>Repository</strong>
-          <input v-model="asking.repo" placeholder="owner/repo" class="repo-input" />
-        </template>
-        <span class="spacer" />
-        <button @click="asking = null">Cancel</button>
-      </div>
-      <div v-if="asking.item && openRunsFor(asking.item.repo, asking.item.number).length" class="open-runs">
-        <span class="hud-label">Open runs</span>
-        <button
-          v-for="r in openRunsFor(asking.item.repo, asking.item.number)"
-          :key="r.id"
-          class="open-run"
-          :title="r.prompt"
-          @click="emit('open-run', r.id); asking = null"
-        >
-          <span class="badge" :class="{ info: r.status === 'running' || r.status === 'queued' }">{{ r.status }}</span>
-          <span class="open-run-text">{{ r.prompt }}</span>
-          <span class="muted">{{ timeAgo(r.createdAt) }} ago</span>
-        </button>
-      </div>
-      <div class="presets">
-        <button v-for="p in presets" :key="p" class="preset" @click="asking.prompt = p">{{ p }}</button>
-      </div>
-      <textarea v-model="asking.prompt" placeholder="What should Claude do?" rows="3" @keydown="enterToSend($event, start)" />
-      <div v-if="startError" class="error">{{ startError }}</div>
-      <div class="row">
-        <span class="muted small">
-          Runs as {{ target.claudeConfigDir || "the default Claude account" }} · {{ target.permissionMode }} ·
-          {{ checkoutOf(asking.repo) ? `worktree of ${checkoutOf(asking.repo)}` : "no checkout configured, Sentinel clones it" }}
-        </span>
-        <span class="spacer" />
-        <button
-          :disabled="!!starting || !asking.repo.includes('/')"
-          :title="
-            sessionFor(asking.repo, asking.item?.number ?? null)
-              ? 'Reopen the conversation you started here, in its worktree. What you typed above is sent as the next message.'
-              : 'Open an interactive claude in a new worktree, in your terminal. Nothing is recorded under Runs.'
-          "
-          @click="startInTerminal"
-        >
-          <template v-if="starting === 'terminal'">Starting…</template>
-          <template v-else>
-            {{ sessionFor(asking.repo, asking.item?.number ?? null) ? "Reopen" : "Start" }} in {{ terminalName(config.terminal) }}
-          </template>
-        </button>
-        <button class="primary" :disabled="!!starting || !asking.prompt.trim() || !asking.repo.includes('/')" @click="start">
-          {{ starting === "run" ? "Starting…" : "Start run" }}
-        </button>
-      </div>
-    </div>
+    <AskPanel
+      v-if="asking"
+      :key="askCount"
+      :asking="asking"
+      :target="target"
+      :config="config"
+      :claude="claudeItems"
+      @cancel="asking = null"
+      @run-started="(run) => { asking = null; emit('run-started', run); }"
+      @open-run="(id) => { asking = null; emit('open-run', id); }"
+      @terminal-started="() => { asking = null; loadSessions(); }"
+    />
 
     <div v-for="n in notices" :key="n.text" class="notice" :class="{ warn: n.warn }" role="status">
       <span class="notice-mark" aria-hidden="true">{{ n.warn ? "⏸" : "!" }}</span>
@@ -1464,47 +1283,6 @@ h2 {
   font-size: 11.5px;
 }
 
-/* Sticky, so it opens in view wherever the dashboard is scrolled. */
-.ask {
-  position: sticky;
-  top: 12px;
-  z-index: 6;
-  padding: 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  border-color: var(--accent-dim);
-  background: var(--bg-raised);
-  backdrop-filter: blur(14px);
-  box-shadow: var(--glow), 0 12px 40px rgb(0 0 0 / 45%);
-}
-
-.repo-input {
-  max-width: 260px;
-}
-
-.inbox-title {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.presets {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.preset {
-  font-size: 12px;
-  text-transform: none;
-  letter-spacing: 0.02em;
-  padding: 3px 10px;
-  color: var(--text);
-  border-color: var(--border);
-}
-
 .now {
   display: flex;
   flex-wrap: wrap;
@@ -2089,32 +1867,6 @@ ul {
   background: var(--accent);
   box-shadow: var(--dot-glow);
   vertical-align: 1px;
-}
-
-.open-runs {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.open-run {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  text-align: left;
-  text-transform: none;
-  letter-spacing: 0;
-  font-weight: 500;
-  color: var(--text);
-  padding: 5px 10px;
-}
-
-.open-run-text {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .watch-btn {
