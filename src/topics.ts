@@ -24,6 +24,37 @@ export function trackTopics() {
 /** The current topic first, then the parked ones. */
 export const allTopics = computed(() => [topics.value.current, ...topics.value.parked].filter((t) => t !== null));
 
+interface TopicChoice {
+  url: string;
+  title: string;
+  targetId: string | null;
+  epic: boolean;
+}
+
+const openEpics = ref<TopicChoice[]>([]);
+let epicsAt = 0;
+
+const EPICS_MAX_AGE = 10 * 60_000;
+
+/** Reads the sectors' open epics for `topicChoices`. */
+export async function loadChoices() {
+  if (Date.now() - epicsAt < EPICS_MAX_AGE) return;
+  epicsAt = Date.now();
+  try {
+    openEpics.value = (await api.listEpics()).flatMap(([targetId, items]) =>
+      items.map((e) => ({ url: e.url, title: e.title, targetId, epic: true })),
+    );
+  } catch {
+    epicsAt = 0;
+  }
+}
+
+/** What a todo can belong to: your topics, then the other open epics. */
+export const topicChoices = computed<TopicChoice[]>(() => {
+  const mine = allTopics.value.map((t) => ({ url: t.url, title: t.title, targetId: t.targetId, epic: false }));
+  return [...mine, ...openEpics.value.filter((e) => !mine.some((t) => t.url === e.url))];
+});
+
 async function save(next: Topics) {
   await api.setTopics(next);
   topics.value = next;

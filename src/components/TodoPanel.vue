@@ -3,9 +3,9 @@ import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, on, reposOfTarget, timeAgo, type Config, type Run, type Todo } from "../api";
-import { allTopics, topics } from "../topics";
+import { loadChoices, topicChoices, topics } from "../topics";
 
-const props = defineProps<{ config: Config; targetId?: string | null; compact?: boolean; epic?: { url: string; repo: string }; withoutEpic?: string }>();
+const props = defineProps<{ config: Config; targetId?: string | null; compact?: boolean; epic?: { url: string; repo: string } }>();
 const emit = defineEmits<{ "run-started": [run: Run]; promoted: [] }>();
 
 const todos = ref<Todo[]>([]);
@@ -25,7 +25,6 @@ const scoped = computed(() => props.targetId !== undefined && props.targetId !==
 const visible = computed(() =>
   todos.value.filter((t) => {
     if (props.epic) return t.epic === props.epic.url;
-    if (props.withoutEpic && t.epic === props.withoutEpic) return false;
     if (topicFilter.value && t.epic !== topicFilter.value) return false;
     const sector = scoped.value ? props.targetId : sectorFilter.value;
     return !sector || t.targetId === sector;
@@ -38,14 +37,17 @@ function sectorName(id: string | null) {
   return t ? t.label || t.scope : null;
 }
 
-const topicTitle = (url: string) => allTopics.value.find((t) => t.url === url)?.title ?? `Epic #${url.split("/").pop()}`;
+// A sector's list offers your topics and that sector's epics.
+const choices = computed(() => topicChoices.value.filter((c) => !c.epic || !scoped.value || c.targetId === props.targetId));
+
+const topicTitle = (url: string) => topicChoices.value.find((t) => t.url === url)?.title ?? `Epic #${url.split("/").pop()}`;
 
 async function setTopic(t: Todo, epic: string | null) {
   await api.updateTodo({ ...t, epic });
 }
 
 // A topic taken off the list must not keep filtering.
-watch(allTopics, (list) => {
+watch(choices, (list) => {
   const gone = (url: string | null) => !!url && !list.some((t) => t.url === url);
   if (gone(topicFilter.value)) topicFilter.value = null;
   if (gone(newTopic.value)) newTopic.value = null;
@@ -116,6 +118,7 @@ async function remove(t: Todo) {
 }
 
 onMounted(async () => {
+  void loadChoices();
   await load();
   unlisten = await on("todos-changed", load);
 });
@@ -132,22 +135,22 @@ onUnmounted(() => unlisten?.());
         <option :value="null">All sectors</option>
         <option v-for="t in config.targets" :key="t.id" :value="t.id">{{ t.label || t.scope }}</option>
       </select>
-      <select v-if="!compact && !epic && allTopics.length" v-model="topicFilter" class="sector-filter" aria-label="Show todos of topic">
+      <select v-if="!compact && !epic && choices.length" v-model="topicFilter" class="sector-filter" aria-label="Show todos of topic">
         <option :value="null">All topics</option>
-        <option v-for="t in allTopics" :key="t.url" :value="t.url">{{ t.title }}</option>
+        <option v-for="t in choices" :key="t.url" :value="t.url">{{ t.title }}</option>
       </select>
       <label class="check"><input v-model="showDone" type="checkbox" @change="load" /> Done</label>
     </header>
 
-    <form class="add row" @submit.prevent="add">
+    <form v-if="!epic" class="add row" @submit.prevent="add">
       <input v-model="text" placeholder="Something small to do… (Enter)" />
       <select v-if="!scoped" v-model="newTarget" class="sector-select" title="Sector">
         <option :value="null">{{ sectorFilter ? sectorName(sectorFilter) : "No sector" }}</option>
         <option v-for="t in config.targets" :key="t.id" :value="t.id">{{ t.label || t.scope }}</option>
       </select>
-      <select v-if="!epic && !topicFilter && allTopics.length" v-model="newTopic" class="topic-select" title="Topic" aria-label="Topic">
+      <select v-if="!topicFilter" v-model="newTopic" class="topic-select" title="Topic" aria-label="Topic">
         <option :value="null">No topic</option>
-        <option v-for="t in allTopics" :key="t.url" :value="t.url">{{ t.title }}</option>
+        <option v-for="t in choices" :key="t.url" :value="t.url">{{ t.title }}</option>
       </select>
       <button type="submit" :disabled="!text.trim()">Add</button>
     </form>
@@ -217,8 +220,8 @@ onUnmounted(() => unlisten?.());
             </select>
             <select v-model="editing.epic" class="sector-select" title="Topic" aria-label="Topic">
               <option :value="null">No topic</option>
-              <option v-if="editing.epic && !allTopics.some((x) => x.url === editing!.epic)" :value="editing.epic">{{ topicTitle(editing.epic) }}</option>
-              <option v-for="x in allTopics" :key="x.url" :value="x.url">{{ x.title }}</option>
+              <option v-if="editing.epic && !choices.some((x) => x.url === editing!.epic)" :value="editing.epic">{{ topicTitle(editing.epic) }}</option>
+              <option v-for="x in choices" :key="x.url" :value="x.url">{{ x.title }}</option>
             </select>
             <span class="spacer" />
             <button type="button" @click="editing = null">Cancel</button>
@@ -270,6 +273,21 @@ h2 {
 .sector-select {
   width: auto;
   max-width: 180px;
+}
+
+.compact .add {
+  flex-wrap: wrap;
+}
+
+.compact .add input {
+  flex: 1 0 100%;
+}
+
+.compact .add .topic-select {
+  flex: 1 1 0;
+  width: 0;
+  min-width: 0;
+  max-width: none;
 }
 
 .topic-select {

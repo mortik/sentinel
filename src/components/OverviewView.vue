@@ -971,7 +971,6 @@ onUnmounted(() => {
             </ul>
           </section>
           <TodoPanel
-            :without-epic="topics.current?.url"
             v-else-if="card.type === 'todos'"
             id="card-todos"
             :config="config"

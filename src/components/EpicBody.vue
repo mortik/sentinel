@@ -19,6 +19,7 @@ const target = computed(
 );
 
 const tally = computed(() => epicTally(props.topic.url));
+const hasTodos = computed(() => tally.value.some((t) => t.label === "Todos"));
 const openTasks = computed(() => tree.value?.tasks.filter((t) => !t.done) ?? []);
 const doneTasks = computed(() => tree.value?.tasks.filter((t) => t.done) ?? []);
 const openCount = computed(() => openItems.value.length + openTasks.value.length);
@@ -130,7 +131,7 @@ onUnmounted(() => unlisten.forEach((u) => u()));
       @terminal-started="() => { asking = null; loadSessions(); }"
     />
 
-    <div class="cols">
+    <div class="cols" :class="{ single: !hasTodos }">
       <div class="col">
         <section>
           <div class="row card-head">
@@ -221,7 +222,7 @@ onUnmounted(() => unlisten.forEach((u) => u()));
         </section>
       </div>
 
-      <div class="col">
+      <div v-if="hasTodos" class="col">
         <TodoPanel
           :key="topic.url"
           :config="config"
@@ -299,6 +300,10 @@ h2 {
   grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr);
   gap: 18px;
   align-items: start;
+}
+
+.cols.single {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .col {
