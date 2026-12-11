@@ -51,6 +51,20 @@ pub fn claude_command(
     parts.join(" ")
 }
 
+/// `command` preceded by a checkout's setup command. A failing setup does not
+/// keep `command` from running.
+pub fn after_setup(setup: &str, command: &str) -> String {
+    let setup = setup.trim();
+    #[cfg(not(windows))]
+    {
+        // Its own shell, so an `exit` or `cd` in it does not affect the terminal's.
+        let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
+        format!("{} -l -c {}; {command}", quote(&shell), quote(setup))
+    }
+    #[cfg(windows)]
+    format!("cmd /C {} & {command}", quote(setup))
+}
+
 pub fn title(run: &Run) -> String {
     let repo = run.repo.rsplit('/').next().unwrap_or(&run.repo);
     match run.number {
@@ -274,6 +288,17 @@ mod tests {
             "CLAUDE_CONFIG_DIR='/tmp/claude-work' 'claude' --resume 'abc' --model 'opus'"
         );
         assert_eq!(title(&run), "app#7");
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn runs_after_setup_even_when_it_fails() {
+        let out = std::process::Command::new("sh")
+            .args(["-c", &after_setup("echo 'it'\\''s'; exit 3", "echo ran")])
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        assert!(String::from_utf8_lossy(&out.stdout).ends_with("it's\nran\n"));
     }
 
     #[test]
