@@ -2,6 +2,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use reqwest::{RequestBuilder, Response, StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, RwLock};
 
 const API: &str = "https://api.github.com";
@@ -279,6 +280,30 @@ pub struct Overview {
     pub fetched_at: String,
 }
 
+/// An epic with every issue below it, each parent directly before its children.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EpicTree {
+    pub epic: Item,
+    pub closed: bool,
+    pub children: Vec<EpicChild>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EpicChild {
+    #[serde(flatten)]
+    pub item: Item,
+    /// 0 for the epic's own sub-issues.
+    pub depth: usize,
+    pub closed: bool,
+    pub closed_at: Option<String>,
+    /// Closed as not planned or as a duplicate.
+    pub dropped: bool,
+    /// Open pull requests that will close it.
+    pub prs: Vec<Item>,
+}
+
 /// Your PR merged into its repo's default branch, with the CI of its merge commit.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -457,6 +482,71 @@ fn rereview(node: &Value, login: &str) -> Option<Rereview> {
         replies,
         verdict,
     })
+}
+
+const EPIC_CHILD_FIELDS: &str = r#"
+  __typename id number title url createdAt updatedAt issueType { name }
+  author { login } repository { nameWithOwner }
+  assignees(first: 3) { nodes { login } }
+  comments { totalCount }
+  state stateReason closedAt
+  subIssuesSummary { total completed }
+  closedByPullRequestsReferences(first: 2) { nodes {
+    __typename number title url isDraft createdAt updatedAt reviewDecision mergeable state
+    author { login } repository { nameWithOwner }
+    commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+    autoMergeRequest { mergeMethod }
+    mergeQueueEntry { position state }
+  } }
+"#;
+
+/// GitHub allows eight levels of sub-issues with 100 issues each.
+const EPIC_DEPTH: usize = 8;
+const EPIC_PAGE: i64 = 100;
+const EPIC_PARENTS_PER_QUERY: usize = 20;
+
+/// `(owner/repo, number)` of an issue's web address.
+pub fn issue_ref(url: &str) -> Option<(String, i64)> {
+    let mut parts = url.strip_prefix("https://github.com/")?.split('/');
+    let (owner, repo) = (parts.next()?, parts.next()?);
+    if parts.next()? != "issues" {
+        return None;
+    }
+    let number = parts.next()?.split(['#', '?']).next()?.parse().ok()?;
+    Some((format!("{owner}/{repo}"), number))
+}
+
+fn parse_epic_child(n: &Value, depth: usize) -> Option<EpicChild> {
+    Some(EpicChild {
+        item: parse_item(n)?,
+        depth,
+        closed: s(n, "/state") == "CLOSED",
+        closed_at: n.get("closedAt").and_then(Value::as_str).map(String::from),
+        dropped: matches!(s(n, "/stateReason").as_str(), "NOT_PLANNED" | "DUPLICATE"),
+        prs: n
+            .pointer("/closedByPullRequestsReferences/nodes")
+            .and_then(Value::as_array)
+            .map(|prs| {
+                prs.iter()
+                    .filter(|p| s(p, "/state") == "OPEN")
+                    .filter_map(parse_item)
+                    .collect()
+            })
+            .unwrap_or_default(),
+    })
+}
+
+/// Flattens issues fetched by parent id into reading order.
+fn flatten_epic(
+    parent: &str,
+    depth: usize,
+    below: &HashMap<String, Vec<Value>>,
+    out: &mut Vec<EpicChild>,
+) {
+    for n in below.get(parent).map(Vec::as_slice).unwrap_or_default() {
+        out.extend(parse_epic_child(n, depth));
+        flatten_epic(&s(n, "/id"), depth + 1, below, out);
+    }
 }
 
 const MERGED_RED_DAYS: i64 = 3;
@@ -851,6 +941,89 @@ impl Gh {
         .flat_map(|(why, items)| items.into_iter().map(move |i| (why, i)))
         .filter(|(_, i)| target.covers(&i.repo))
         .collect())
+    }
+
+    pub async fn sector_epics(&self, target: &crate::config::Target) -> Result<Vec<Item>> {
+        let mut epics = self.epics(&target.search_qualifier()).await?;
+        epics.retain(|i| target.covers(&i.repo));
+        Ok(epics)
+    }
+
+    async fn issue_node(&self, repo: &str, number: i64, fields: &str) -> Result<Value> {
+        let (owner, name) = repo.split_once('/').context("repo must be owner/name")?;
+        let data = self
+            .graphql(
+                &format!(
+                    "query($o: String!, $r: String!, $n: Int!) {{ repository(owner: $o, name: $r) {{ issue(number: $n) {{ {fields} }} }} }}"
+                ),
+                json!({ "o": owner, "r": name, "n": number }),
+            )
+            .await?;
+        data.pointer("/repository/issue")
+            .filter(|v| v.is_object())
+            .cloned()
+            .with_context(|| format!("no issue {repo}#{number}"))
+    }
+
+    /// Fetched level by level, asking for exactly as many children as each
+    /// issue has: the rate limit charges for what a query could return.
+    pub async fn epic_tree(&self, repo: &str, number: i64) -> Result<EpicTree> {
+        let root = self.issue_node(repo, number, EPIC_CHILD_FIELDS).await?;
+        let mut below: HashMap<String, Vec<Value>> = HashMap::new();
+        let mut level = vec![root.clone()];
+        for _ in 0..EPIC_DEPTH {
+            let parents: Vec<(String, i64)> = level
+                .iter()
+                .filter_map(|n| {
+                    let total = n.pointer("/subIssuesSummary/total")?.as_i64()?;
+                    (total > 0).then(|| (s(n, "/id"), total.min(EPIC_PAGE)))
+                })
+                .collect();
+            level.clear();
+            for chunk in parents.chunks(EPIC_PARENTS_PER_QUERY) {
+                let parts: Vec<String> = chunk
+                    .iter()
+                    .enumerate()
+                    .map(|(i, (id, total))| {
+                        format!(
+                            r#"p{i}: node(id: "{id}") {{ ... on Issue {{ subIssues(first: {total}) {{ nodes {{ {EPIC_CHILD_FIELDS} }} }} }} }}"#
+                        )
+                    })
+                    .collect();
+                let data = self
+                    .graphql(&format!("query {{ {} }}", parts.join("\n")), json!({}))
+                    .await?;
+                for (i, (id, _)) in chunk.iter().enumerate() {
+                    let nodes: Vec<Value> = data
+                        .pointer(&format!("/p{i}/subIssues/nodes"))
+                        .and_then(Value::as_array)
+                        .map(|a| a.iter().filter(|n| n.is_object()).cloned().collect())
+                        .unwrap_or_default();
+                    level.extend(nodes.iter().cloned());
+                    below.insert(id.clone(), nodes);
+                }
+            }
+            if level.is_empty() {
+                break;
+            }
+        }
+        let mut children = Vec::new();
+        flatten_epic(&s(&root, "/id"), 0, &below, &mut children);
+        Ok(EpicTree {
+            epic: parse_item(&root).context("unreadable epic")?,
+            closed: s(&root, "/state") == "CLOSED",
+            children,
+        })
+    }
+
+    pub async fn add_sub_issue(&self, repo: &str, number: i64, url: &str) -> Result<()> {
+        let parent = s(&self.issue_node(repo, number, "id").await?, "/id");
+        self.graphql(
+            "mutation($id: ID!, $url: String!) { addSubIssue(input: { issueId: $id, subIssueUrl: $url }) { issue { id } } }",
+            json!({ "id": parent, "url": url }),
+        )
+        .await?;
+        Ok(())
     }
 
     /// Open issues of type Epic with their sub-issue progress and project
@@ -1740,6 +1913,80 @@ mod tests {
             "type": "RATE_LIMIT"
         })));
         assert!(!is_rate_limit(&json!({"type": "NOT_FOUND"})));
+    }
+
+    #[test]
+    fn issue_refs_from_web_addresses() {
+        let expected = Some(("fleetyards/fleetyards".to_string(), 4959));
+        let url = "https://github.com/fleetyards/fleetyards/issues/4959";
+        assert_eq!(issue_ref(url), expected);
+        assert_eq!(issue_ref(&format!("{url}#issuecomment-1")), expected);
+        assert_eq!(
+            issue_ref("https://github.com/fleetyards/fleetyards/pull/1"),
+            None
+        );
+        assert_eq!(issue_ref("https://example.com/a/b/issues/1"), None);
+    }
+
+    #[test]
+    fn epic_children_come_in_reading_order() {
+        let issue = |id: &str, number: i64, state: &str| {
+            json!({
+                "__typename": "Issue", "id": id, "number": number, "state": state,
+                "stateReason": if state == "CLOSED" { Some("NOT_PLANNED") } else { None },
+                "closedByPullRequestsReferences": { "nodes": [
+                    { "__typename": "PullRequest", "number": 90, "state": "OPEN" },
+                    { "__typename": "PullRequest", "number": 91, "state": "MERGED" }
+                ] }
+            })
+        };
+        let below = HashMap::from([
+            (
+                "epic".to_string(),
+                vec![issue("a", 1, "OPEN"), issue("b", 2, "CLOSED")],
+            ),
+            ("a".to_string(), vec![issue("c", 3, "OPEN")]),
+        ]);
+        let mut out = Vec::new();
+        flatten_epic("epic", 0, &below, &mut out);
+        let seen: Vec<_> = out
+            .iter()
+            .map(|c| (c.item.number, c.depth, c.closed, c.dropped))
+            .collect();
+        assert_eq!(
+            seen,
+            vec![
+                (1, 0, false, false),
+                (3, 1, false, false),
+                (2, 0, true, true)
+            ]
+        );
+        assert_eq!(
+            out[0].prs.iter().map(|p| p.number).collect::<Vec<_>>(),
+            vec![90]
+        );
+    }
+
+    #[tokio::test]
+    #[ignore = "hits the live GitHub API"]
+    async fn live_epic_tree() {
+        let gh = Gh::new(resolve_token(None).await.unwrap(), None);
+        for (repo, number) in [
+            ("fleetyards/fleetyards", 4959),
+            ("101skills-gmbh/fobizz-rails", 4199),
+        ] {
+            let t = gh.epic_tree(repo, number).await.unwrap();
+            println!(
+                "{} {:?}: {} below, {} open, depth {:?}, prs {}",
+                t.epic.title,
+                t.epic.sub_issues,
+                t.children.len(),
+                t.children.iter().filter(|c| !c.closed).count(),
+                t.children.iter().map(|c| c.depth).max(),
+                t.children.iter().map(|c| c.prs.len()).sum::<usize>()
+            );
+        }
+        println!("{:?}", gh.health().rate_remaining);
     }
 
     #[test]

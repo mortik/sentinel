@@ -367,7 +367,7 @@ async fn handle(state: &Shared, chat: i64, text: &str) -> Reply {
             .join("\n")
             .into(),
         "/overview" => overview(state).await.into(),
-        "/todo" if !rest.is_empty() => match state.db.add_todo(rest, "", None, None) {
+        "/todo" if !rest.is_empty() => match state.db.add_todo(rest, "", None, None, None) {
             Ok(t) => {
                 state.emit("todos-changed", ());
                 Reply::new(

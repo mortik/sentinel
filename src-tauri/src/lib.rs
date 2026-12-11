@@ -16,6 +16,7 @@ mod state;
 mod stats;
 mod telegram;
 mod terminal;
+mod topics;
 mod watch;
 
 use config::Config;
@@ -373,6 +374,7 @@ fn add_todo(
     notes: Option<String>,
     target_id: Option<String>,
     link: Option<String>,
+    epic: Option<String>,
 ) -> CmdResult<Todo> {
     if text.trim().is_empty() {
         return Err("a todo needs text".into());
@@ -384,6 +386,7 @@ fn add_todo(
             notes.as_deref().unwrap_or(""),
             target_id.as_deref(),
             link.as_deref(),
+            epic.as_deref(),
         )
         .map_err(err)?;
     state.emit("todos-changed", ());
@@ -404,7 +407,8 @@ fn delete_todo(state: State<'_, Shared>, id: String) -> CmdResult<()> {
     Ok(())
 }
 
-/// Turns a todo that outgrew the list into a GitHub issue and closes it.
+/// Turns a todo that outgrew the list into a GitHub issue and closes it. A
+/// todo of an epic becomes one of its sub-issues.
 #[tauri::command]
 async fn promote_todo(state: State<'_, Shared>, id: String, repo: String) -> CmdResult<Todo> {
     let mut todo = state
@@ -417,11 +421,56 @@ async fn promote_todo(state: State<'_, Shared>, id: String, repo: String) -> Cmd
         .create_issue(&repo, &todo.text, &todo.notes)
         .await
         .map_err(|e| format!("{e:#}"))?;
-    todo.link = Some(url);
+    todo.link = Some(url.clone());
     todo.done = true;
     let todo = state.db.update_todo(&todo).map_err(err)?;
     state.emit("todos-changed", ());
+    if let Some((epic_repo, number)) = todo.epic.as_deref().and_then(github::issue_ref) {
+        gh.add_sub_issue(&epic_repo, number, &url)
+            .await
+            .map_err(|e| format!("Created {url}, but could not add it to the epic: {e:#}"))?;
+    }
     Ok(todo)
+}
+
+#[tauri::command]
+fn get_topics(state: State<'_, Shared>) -> CmdResult<topics::Topics> {
+    topics::load(state.inner()).map_err(err)
+}
+
+#[tauri::command]
+fn set_topics(state: State<'_, Shared>, topics: topics::Topics) -> CmdResult<()> {
+    topics::save(state.inner(), &topics).map_err(err)
+}
+
+/// An epic with everything below it.
+#[tauri::command]
+async fn get_epic(
+    state: State<'_, Shared>,
+    repo: String,
+    number: i64,
+) -> CmdResult<github::EpicTree> {
+    let gh = state.gh().await.map_err(err)?;
+    gh.epic_tree(&repo, number).await.map_err(err)
+}
+
+/// Every sector's open epics, as (sector id, epics). A sector that fails is
+/// left out unless all of them do.
+#[tauri::command]
+async fn list_epics(state: State<'_, Shared>) -> CmdResult<Vec<(String, Vec<github::Item>)>> {
+    let gh = state.gh().await.map_err(err)?;
+    let mut out = Vec::new();
+    let mut failed = None;
+    for target in state.config().targets {
+        match gh.sector_epics(&target).await {
+            Ok(epics) => out.push((target.id, epics)),
+            Err(e) => failed = Some(err(e)),
+        }
+    }
+    match failed {
+        Some(e) if out.is_empty() => Err(e),
+        _ => Ok(out),
+    }
 }
 
 #[tauri::command]
@@ -723,6 +772,10 @@ pub fn run() {
             update_todo,
             delete_todo,
             promote_todo,
+            get_topics,
+            set_topics,
+            get_epic,
+            list_epics,
             set_inbox_state,
             inbox_context,
             schedule_status,

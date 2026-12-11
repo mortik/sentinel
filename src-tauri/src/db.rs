@@ -107,6 +107,9 @@ pub struct Todo {
     pub target_id: Option<String>,
     /// Where the todo went: a promoted issue, or the source it was saved from.
     pub link: Option<String>,
+    /// URL of the epic it belongs to.
+    #[serde(default)]
+    pub epic: Option<String>,
     pub done: bool,
     pub created_at: String,
     pub done_at: Option<String>,
@@ -212,6 +215,12 @@ impl Db {
             .exists([])?;
         if !has_source_state {
             conn.execute("ALTER TABLE inbox ADD COLUMN source_state TEXT", [])?;
+        }
+        let has_epic: bool = conn
+            .prepare("SELECT 1 FROM pragma_table_info('todos') WHERE name = 'epic'")?
+            .exists([])?;
+        if !has_epic {
+            conn.execute("ALTER TABLE todos ADD COLUMN epic TEXT", [])?;
         }
         // A crash or quit leaves runs marked running; their processes are gone.
         conn.execute(
@@ -562,6 +571,7 @@ impl Db {
         notes: &str,
         target_id: Option<&str>,
         link: Option<&str>,
+        epic: Option<&str>,
     ) -> Result<Todo> {
         let todo = Todo {
             id: uuid::Uuid::new_v4().simple().to_string()[..8].to_string(),
@@ -569,13 +579,14 @@ impl Db {
             notes: notes.trim().to_string(),
             target_id: target_id.map(String::from),
             link: link.map(String::from),
+            epic: epic.map(String::from),
             done: false,
             created_at: now(),
             done_at: None,
         };
         self.0.lock().unwrap().execute(
-            "INSERT INTO todos (id, text, notes, target_id, link, done, created_at) VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6)",
-            params![todo.id, todo.text, todo.notes, todo.target_id, todo.link, todo.created_at],
+            "INSERT INTO todos (id, text, notes, target_id, link, done, created_at, epic) VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, ?7)",
+            params![todo.id, todo.text, todo.notes, todo.target_id, todo.link, todo.created_at, todo.epic],
         )?;
         Ok(todo)
     }
@@ -584,7 +595,7 @@ impl Db {
     pub fn list_todos(&self, include_done: bool) -> Result<Vec<Todo>> {
         let conn = self.0.lock().unwrap();
         let mut stmt = conn.prepare(
-            "SELECT id, text, notes, target_id, link, done, created_at, done_at FROM todos
+            "SELECT id, text, notes, target_id, link, done, created_at, done_at, epic FROM todos
              WHERE (?1 OR done = 0)
              ORDER BY done, CASE WHEN done = 0 THEN created_at END, done_at DESC",
         )?;
@@ -598,6 +609,7 @@ impl Db {
                 done: r.get(5)?,
                 created_at: r.get(6)?,
                 done_at: r.get(7)?,
+                epic: r.get(8)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -611,8 +623,8 @@ impl Db {
             (false, _) => None,
         };
         self.0.lock().unwrap().execute(
-            "UPDATE todos SET text = ?2, notes = ?3, target_id = ?4, link = ?5, done = ?6, done_at = ?7 WHERE id = ?1",
-            params![todo.id, todo.text.trim(), todo.notes.trim(), todo.target_id, todo.link, todo.done, todo.done_at],
+            "UPDATE todos SET text = ?2, notes = ?3, target_id = ?4, link = ?5, done = ?6, done_at = ?7, epic = ?8 WHERE id = ?1",
+            params![todo.id, todo.text.trim(), todo.notes.trim(), todo.target_id, todo.link, todo.done, todo.done_at, todo.epic],
         )?;
         Ok(todo)
     }
@@ -642,8 +654,10 @@ mod tests {
         let path =
             std::env::temp_dir().join(format!("sentinel-db-{}.sqlite", uuid::Uuid::new_v4()));
         let db = Db::open(&path).unwrap();
-        let a = db.add_todo("first", "", None, None).unwrap();
-        let b = db.add_todo("second", "notes", Some("t1"), None).unwrap();
+        let a = db.add_todo("first", "", None, None, None).unwrap();
+        let b = db
+            .add_todo("second", "notes", Some("t1"), None, Some("epic-url"))
+            .unwrap();
 
         let mut done = a.clone();
         done.done = true;
@@ -664,6 +678,13 @@ mod tests {
             .map(|t| t.id)
             .collect();
         assert_eq!(all, vec![b.id.clone(), a.id.clone()]);
+
+        let listed = db.find_todo(&b.id).unwrap().unwrap();
+        assert_eq!(listed.epic.as_deref(), Some("epic-url"));
+        assert_eq!(
+            db.update_todo(&listed).unwrap().epic.as_deref(),
+            Some("epic-url")
+        );
 
         let mut reopened = done;
         reopened.done = false;
