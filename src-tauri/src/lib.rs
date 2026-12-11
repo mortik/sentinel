@@ -443,6 +443,24 @@ fn set_topics(state: State<'_, Shared>, topics: topics::Topics) -> CmdResult<()>
     topics::save(state.inner(), &topics).map_err(err)
 }
 
+/// Creates an issue, as a sub-issue of `epic` (its web address) when given.
+#[tauri::command]
+async fn create_issue(
+    state: State<'_, Shared>,
+    repo: String,
+    title: String,
+    epic: Option<String>,
+) -> CmdResult<String> {
+    let gh = state.gh().await.map_err(err)?;
+    let url = gh.create_issue(&repo, &title, "").await.map_err(err)?;
+    if let Some((epic_repo, number)) = epic.as_deref().and_then(github::issue_ref) {
+        gh.add_sub_issue(&epic_repo, number, &url)
+            .await
+            .map_err(|e| format!("Created {url}, but could not add it to the epic: {e:#}"))?;
+    }
+    Ok(url)
+}
+
 /// An epic with everything below it.
 #[tauri::command]
 async fn get_epic(
@@ -774,6 +792,7 @@ pub fn run() {
             promote_todo,
             get_topics,
             set_topics,
+            create_issue,
             get_epic,
             list_epics,
             set_inbox_state,

@@ -168,6 +168,9 @@ pub struct Item {
     pub labels: Vec<Label>,
     pub assignees: Vec<String>,
     pub comment_count: i64,
+    /// Lines a pull request adds and deletes.
+    #[serde(default)]
+    pub changed_lines: Option<i64>,
     pub issue_type: Option<String>,
     /// Merge method when auto-merge is on, e.g. `SQUASH`.
     #[serde(default)]
@@ -349,7 +352,7 @@ pub struct NextRelease {
 const ITEM_FIELDS: &str = r#"
   __typename
   ... on PullRequest {
-    number title url isDraft createdAt updatedAt reviewDecision mergeable
+    number title url isDraft createdAt updatedAt reviewDecision mergeable additions deletions
     author { login } repository { nameWithOwner }
     labels(first: 6) { nodes { name color } }
     assignees(first: 5) { nodes { login } }
@@ -761,6 +764,11 @@ fn parse_item(n: &Value) -> Option<Item> {
             .pointer("/comments/totalCount")
             .and_then(Value::as_i64)
             .unwrap_or(0),
+        changed_lines: n
+            .get("additions")
+            .and_then(Value::as_i64)
+            .zip(n.get("deletions").and_then(Value::as_i64))
+            .map(|(added, deleted)| added + deleted),
         issue_type: n
             .pointer("/issueType/name")
             .and_then(Value::as_str)
