@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, on, reposOfTarget, timeAgo, type Config, type Run, type Todo } from "../api";
+import { allTopics, topics } from "../topics";
 
 const props = defineProps<{ config: Config; targetId?: string | null; compact?: boolean; epic?: { url: string; repo: string }; withoutEpic?: string }>();
 const emit = defineEmits<{ "run-started": [run: Run]; promoted: [] }>();
@@ -12,6 +13,8 @@ const showDone = ref(false);
 const text = ref("");
 const newTarget = ref<string | null>(null);
 const sectorFilter = ref<string | null>(null);
+const newTopic = ref<string | null>(null);
+const topicFilter = ref<string | null>(null);
 const editing = ref<Todo | null>(null);
 const action = ref<{ todo: Todo; mode: "issue" | "claude"; targetId: string; repo: string; prompt: string } | null>(null);
 const busy = ref(false);
@@ -23,6 +26,7 @@ const visible = computed(() =>
   todos.value.filter((t) => {
     if (props.epic) return t.epic === props.epic.url;
     if (props.withoutEpic && t.epic === props.withoutEpic) return false;
+    if (topicFilter.value && t.epic !== topicFilter.value) return false;
     const sector = scoped.value ? props.targetId : sectorFilter.value;
     return !sector || t.targetId === sector;
   }),
@@ -34,6 +38,19 @@ function sectorName(id: string | null) {
   return t ? t.label || t.scope : null;
 }
 
+const topicTitle = (url: string) => allTopics.value.find((t) => t.url === url)?.title ?? `Epic #${url.split("/").pop()}`;
+
+async function setTopic(t: Todo, epic: string | null) {
+  await api.updateTodo({ ...t, epic });
+}
+
+// A topic taken off the list must not keep filtering.
+watch(allTopics, (list) => {
+  const gone = (url: string | null) => !!url && !list.some((t) => t.url === url);
+  if (gone(topicFilter.value)) topicFilter.value = null;
+  if (gone(newTopic.value)) newTopic.value = null;
+});
+
 async function load() {
   todos.value = await api.listTodos(showDone.value);
 }
@@ -41,7 +58,7 @@ async function load() {
 async function add() {
   if (!text.value.trim()) return;
   const targetId = scoped.value ? props.targetId! : (newTarget.value ?? sectorFilter.value);
-  await api.addTodo(text.value, { targetId, epic: props.epic?.url });
+  await api.addTodo(text.value, { targetId, epic: props.epic?.url ?? newTopic.value ?? topicFilter.value });
   text.value = "";
 }
 
@@ -115,6 +132,10 @@ onUnmounted(() => unlisten?.());
         <option :value="null">All sectors</option>
         <option v-for="t in config.targets" :key="t.id" :value="t.id">{{ t.label || t.scope }}</option>
       </select>
+      <select v-if="!compact && !epic && allTopics.length" v-model="topicFilter" class="sector-filter" aria-label="Show todos of topic">
+        <option :value="null">All topics</option>
+        <option v-for="t in allTopics" :key="t.url" :value="t.url">{{ t.title }}</option>
+      </select>
       <label class="check"><input v-model="showDone" type="checkbox" @change="load" /> Done</label>
     </header>
 
@@ -123,6 +144,10 @@ onUnmounted(() => unlisten?.());
       <select v-if="!scoped" v-model="newTarget" class="sector-select" title="Sector">
         <option :value="null">{{ sectorFilter ? sectorName(sectorFilter) : "No sector" }}</option>
         <option v-for="t in config.targets" :key="t.id" :value="t.id">{{ t.label || t.scope }}</option>
+      </select>
+      <select v-if="!epic && !topicFilter && allTopics.length" v-model="newTopic" class="topic-select" title="Topic" aria-label="Topic">
+        <option :value="null">No topic</option>
+        <option v-for="t in allTopics" :key="t.url" :value="t.url">{{ t.title }}</option>
       </select>
       <button type="submit" :disabled="!text.trim()">Add</button>
     </form>
@@ -162,8 +187,17 @@ onUnmounted(() => unlisten?.());
             <span>{{ t.text }}</span>
             <span v-if="t.notes" class="has-notes" title="Has notes">≡</span>
             <span v-if="!scoped && sectorName(t.targetId)" class="badge">{{ sectorName(t.targetId) }}</span>
+            <span v-if="!epic && t.epic" class="badge info topic-badge" :title="topicTitle(t.epic)"><span>{{ topicTitle(t.epic) }}</span></span>
             <span class="age mono">{{ timeAgo(t.done ? (t.doneAt ?? t.createdAt) : t.createdAt) }} ago</span>
           </div>
+          <button
+            v-if="!t.done && topics.current && t.epic !== topics.current.url"
+            class="to-topic"
+            :title="`Move to the current topic: ${topics.current.title}`"
+            @click="setTopic(t, topics.current.url)"
+          >
+            + Topic
+          </button>
           <div class="actions">
             <button v-if="t.link" title="Open link" @click="openUrl(t.link)">Link</button>
             <template v-if="!t.done">
@@ -180,6 +214,11 @@ onUnmounted(() => unlisten?.());
             <select v-model="editing.targetId" class="sector-select">
               <option :value="null">No sector</option>
               <option v-for="x in config.targets" :key="x.id" :value="x.id">{{ x.label || x.scope }}</option>
+            </select>
+            <select v-model="editing.epic" class="sector-select" title="Topic" aria-label="Topic">
+              <option :value="null">No topic</option>
+              <option v-if="editing.epic && !allTopics.some((x) => x.url === editing!.epic)" :value="editing.epic">{{ topicTitle(editing.epic) }}</option>
+              <option v-for="x in allTopics" :key="x.url" :value="x.url">{{ x.title }}</option>
             </select>
             <span class="spacer" />
             <button type="button" @click="editing = null">Cancel</button>
@@ -231,6 +270,28 @@ h2 {
 .sector-select {
   width: auto;
   max-width: 180px;
+}
+
+.topic-select {
+  width: auto;
+  max-width: 130px;
+}
+
+.to-topic {
+  flex: none;
+  font-size: 12.5px;
+  padding: 2px 8px;
+}
+
+.topic-badge {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 140px;
+}
+
+.topic-badge > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .add {
@@ -304,6 +365,21 @@ li:last-child {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.compact .text {
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+
+.compact .text > span:first-child {
+  flex: 1 0 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.compact .age {
+  margin-left: 0;
 }
 
 li.done .text > span:first-child {

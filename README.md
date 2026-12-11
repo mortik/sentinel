@@ -58,7 +58,7 @@ The section at the top of every dashboard shows the epic you are working on; oth
 - **Status**: finished against open issues, checklist tasks and todos
 - **Open**: every issue below the epic that is not closed, at any level and across repos, with its open PRs, their state and a *Claude* button
 - **Done**: the closed ones, latest first
-- **Todos**: your own, kept in Sentinel. *Issue* turns one into a sub-issue of the epic
+- **Todos**: your own, kept in Sentinel. Give any todo a topic when adding or editing it, or move it to the current one with *+ Topic*; the Todos page can filter by topic. *Issue* turns one into a sub-issue of the epic
 
 Tasks are the checklist lines in the epic's text, except those under headings like *Done when* or *Acceptance criteria*, and those about one of its sub-issues. A task is finished once ticked, or once the issue it mentions first is closed or the pull request merged. The progress in the heading counts issues at every level, tasks and todos together. An open epic is read again at most every three minutes.
 

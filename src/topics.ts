@@ -1,4 +1,4 @@
-import { reactive, ref } from "vue";
+import { computed, reactive, ref } from "vue";
 import { api, on, type Config, type EpicTree, type Target, type Topic, type Todo, type Topics } from "./api";
 
 /** The epic you are working on, and the parked ones. */
@@ -20,6 +20,9 @@ export function trackTopics() {
   void on("todos-changed", loadTodos);
   void on<Topics>("topics-changed", (t) => (topics.value = t));
 }
+
+/** The current topic first, then the parked ones. */
+export const allTopics = computed(() => [topics.value.current, ...topics.value.parked].filter((t) => t !== null));
 
 async function save(next: Topics) {
   await api.setTopics(next);
