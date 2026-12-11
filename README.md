@@ -51,9 +51,9 @@ It refreshes on every poll (default 60 s). A desktop and Telegram notification g
 
 ## Working on
 
-The bar at the top of every page shows the epic you are working on, with its progress and your open todos for it. *Pick an epic* (later *Switch*) lists every sector's open issues of type `Epic`, the ones in progress first; paste an issue link to use any other issue. Switching parks the previous epic, with a note on where you left off. *Finished* only takes it off the list; nothing changes on GitHub.
+The section at the top of every dashboard shows the epic you are working on; other pages show it as a slim bar that leads back there. *Pick an epic* (later *Switch*) lists every sector's open issues of type `Epic`, the ones in progress first; paste an issue link to use any other issue. Switching parks the previous epic, with a note on where you left off. *Finished* only takes it off the list; nothing changes on GitHub.
 
-A click on the bar, or on an epic in the Epics card, opens the epic's page:
+*Work on* in the Epics card picks an epic too. The section, which *Hide* folds to its heading, shows:
 
 - **Open**: every issue below the epic that is not closed, at any level and across repos, with its open PRs, their state and a *Claude* button
 - **Done**: the closed ones, latest first

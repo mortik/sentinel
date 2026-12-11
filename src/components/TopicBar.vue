@@ -4,7 +4,7 @@ import type { UnlistenFn } from "@tauri-apps/api/event";
 import { api, githubProblem, on, type Config, type Item, type Topic } from "../api";
 import { drop, epicState, loadEpic, park, setNote, targetOfRepo, topicOf, topics, trackTopics, workOn } from "../topics";
 
-const props = defineProps<{ config: Config }>();
+const props = defineProps<{ config: Config; embedded?: boolean }>();
 const emit = defineEmits<{ "open-epic": [topic: Topic] }>();
 
 trackTopics();
@@ -129,6 +129,10 @@ async function pickFirst() {
   else if (group) await pick(topicOf(group.items[0], group.id));
 }
 
+const root = ref<HTMLElement>();
+const onPointer = (e: PointerEvent) => {
+  if (!root.value?.contains(e.target as Node)) open.value = false;
+};
 const onKey = (e: KeyboardEvent) => {
   if (e.key === "Escape") open.value = false;
 };
@@ -136,21 +140,24 @@ const onKey = (e: KeyboardEvent) => {
 const unlisten: UnlistenFn[] = [];
 onMounted(async () => {
   window.addEventListener("keydown", onKey);
+  window.addEventListener("pointerdown", onPointer);
   unlisten.push(await on("todos-changed", countTodos));
   unlisten.push(await on("poll-done", () => current.value && void loadEpic(current.value)));
 });
 onUnmounted(() => {
   window.removeEventListener("keydown", onKey);
+  window.removeEventListener("pointerdown", onPointer);
   unlisten.forEach((u) => u());
 });
 </script>
 
 <template>
-  <div class="topic-bar">
+  <div ref="root" class="topic-bar" :class="{ embedded }">
     <div class="row bar">
       <span class="hud-label nowrap">Working on</span>
       <template v-if="current">
-        <button class="topic" :title="current.note ? `Left off: ${current.note}` : 'Open this epic'" @click="emit('open-epic', current)">
+        <strong v-if="embedded" class="topic">{{ title }}</strong>
+        <button v-else class="topic" :title="current.note ? `Left off: ${current.note}` : 'Show it on the dashboard'" @click="emit('open-epic', current)">
           {{ title }}
         </button>
         <template v-if="progress?.total">
@@ -162,11 +169,11 @@ onUnmounted(() => {
       </template>
       <span v-else class="muted">nothing picked</span>
       <span class="spacer" />
+      <slot />
       <button :aria-expanded="open" @click="toggle">{{ open ? "Close" : current ? "Switch" : "Pick an epic" }}</button>
     </div>
 
     <template v-if="open">
-      <div class="scrim" @click="open = false" />
       <div class="picker panel">
         <div v-if="current" class="row">
           <input v-model="note" placeholder="Where did you leave off? (optional)" aria-label="Where did you leave off?" />
@@ -215,13 +222,27 @@ onUnmounted(() => {
   border-bottom: 1px solid var(--border);
 }
 
+.topic-bar.embedded {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) var(--head-tint), transparent), transparent 75%);
+}
+
+.embedded .bar {
+  flex-wrap: wrap;
+}
+
+.bar button {
+  flex: none;
+}
+
 .bar {
   min-height: 40px;
   padding: 5px 16px;
   gap: 12px;
 }
 
-.topic {
+.topic,
+.bar button.topic {
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -259,11 +280,6 @@ onUnmounted(() => {
   display: block;
   height: 100%;
   background: var(--accent);
-}
-
-.scrim {
-  position: fixed;
-  inset: 0;
 }
 
 .picker {

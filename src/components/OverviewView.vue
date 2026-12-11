@@ -24,6 +24,8 @@ import {
   githubProblem,
   isRateLimit,
 } from "../api";
+import { topicOf, topics, workOn } from "../topics";
+import EpicSection from "./EpicSection.vue";
 import AskPanel, { type Asking } from "./AskPanel.vue";
 import TodoPanel from "./TodoPanel.vue";
 import InboxCard from "./InboxCard.vue";
@@ -40,7 +42,7 @@ const props = defineProps<{
   mode: "dashboard" | "stats";
   linkProblem: string | null;
 }>();
-const emit = defineEmits<{ "run-started": [run: Run]; "open-settings": [start?: string]; "open-run": [id: string]; "select-target": [id: string]; "open-epic": [epic: Item]; "update:mode": [mode: "dashboard" | "stats"] }>();
+const emit = defineEmits<{ "run-started": [run: Run]; "open-settings": [start?: string]; "open-run": [id: string]; "select-target": [id: string]; "update:mode": [mode: "dashboard" | "stats"] }>();
 
 // A sector not yet linked to AppSignal still gets the card, pointing at the
 // setting, as soon as there is an AppSignal input to link.
@@ -677,6 +679,13 @@ onUnmounted(() => {
       <span>{{ n.text }}<template v-if="n.warn && overview"> · showing the data from {{ timeAgo(overview.fetchedAt) }} ago</template></span>
     </div>
 
+    <EpicSection
+      :config="config"
+      :runs="runs"
+      @run-started="(run) => emit('run-started', run)"
+      @open-run="(id) => emit('open-run', id)"
+    />
+
     <nav v-if="nowGroups.length" class="now panel" aria-label="Needs you now">
       <span class="hud-label now-label">Now</span>
       <span v-for="g in nowGroups" :key="g.label" class="now-group badge" :class="g.cls">
@@ -913,8 +922,8 @@ onUnmounted(() => {
                   :data-key="e.url"
                   role="link"
                   tabindex="0"
-                  @click="emit('open-epic', e)"
-                  @keydown.enter="emit('open-epic', e)"
+                  @click="openUrl(e.url)"
+                  @keydown.enter="openUrl(e.url)"
                 >
                   <span v-if="showRepoBadge" class="repo-badge" :title="e.repo">{{ repoLabel(e.repo) }}</span>
                   <span class="sub-title">{{ e.title }}</span>
@@ -925,6 +934,16 @@ onUnmounted(() => {
                     </span>
                     <span class="mono small">{{ e.subIssues.completed }}/{{ e.subIssues.total }}</span>
                   </template>
+                  <button
+                    v-if="topics.current?.url !== e.url"
+                    class="work-on"
+                    title="Show this epic at the top of the dashboard"
+                    @click.stop="workOn(topicOf(e, target.id))"
+                    @keydown.enter.stop
+                  >
+                    Work on
+                  </button>
+                  <span v-else class="badge info">current</span>
                 </div>
               </li>
             </ul>
@@ -952,6 +971,7 @@ onUnmounted(() => {
             </ul>
           </section>
           <TodoPanel
+            :without-epic="topics.current?.url"
             v-else-if="card.type === 'todos'"
             id="card-todos"
             :config="config"
@@ -1626,6 +1646,12 @@ ul {
 
 .group-head.static {
   cursor: default;
+}
+
+.work-on {
+  flex: none;
+  font-size: 12.5px;
+  padding: 2px 8px;
 }
 
 .group-title {

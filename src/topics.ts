@@ -45,9 +45,6 @@ export async function setNote(url: string, note: string) {
   await save({ current: current && apply(current), parked: parked.map(apply) });
 }
 
-export const findTopic = (url: string) =>
-  [topics.value.current, ...topics.value.parked].find((t) => t?.url === url) ?? null;
-
 export function targetOfRepo(config: Config, repo: string): Target | undefined {
   const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
   const covers = (t: Target) =>

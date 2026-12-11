@@ -4,7 +4,7 @@ import type { UnlistenFn } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, githubProblem, on, stateBadges, timeAgo, type Config, type EpicChild, type Run, type Target, type Topic } from "../api";
 import { useClaudeItems } from "../claudeItems";
-import { epicState, findTopic, loadEpic, park, setNote, targetOfRepo, topics, workOn } from "../topics";
+import { epicState, loadEpic, targetOfRepo } from "../topics";
 import AskPanel, { type Asking } from "./AskPanel.vue";
 import TodoPanel from "./TodoPanel.vue";
 
@@ -13,15 +13,11 @@ const emit = defineEmits<{ "run-started": [run: Run]; "open-run": [id: string] }
 
 const state = computed(() => epicState(props.topic.url));
 const tree = computed(() => state.value?.tree ?? null);
-const title = computed(() => tree.value?.epic.title ?? props.topic.title);
-const isCurrent = computed(() => topics.value.current?.url === props.topic.url);
-const saved = computed(() => findTopic(props.topic.url));
 
 const target = computed(
   () => props.config.targets.find((t) => t.id === props.topic.targetId) ?? targetOfRepo(props.config, props.topic.repo),
 );
 
-const progress = computed(() => tree.value?.epic.subIssues ?? { total: 0, completed: 0 });
 const openItems = computed(() => tree.value?.children.filter((c) => !c.closed) ?? []);
 const doneItems = computed(() =>
   (tree.value?.children.filter((c) => c.closed) ?? []).sort((a, b) => (b.closedAt ?? "").localeCompare(a.closedAt ?? "")),
@@ -84,7 +80,6 @@ function claudeLabel(c: EpicChild) {
 }
 
 const loadSessions = () => (target.value ? claude.loadSessions() : Promise.resolve());
-const refresh = () => Promise.all([loadEpic(props.topic, true), loadSessions()]);
 
 const unlisten: UnlistenFn[] = [];
 onMounted(async () => {
@@ -102,34 +97,8 @@ onUnmounted(() => unlisten.forEach((u) => u()));
 </script>
 
 <template>
-  <div class="page">
-    <header>
-      <div class="hud-label">Epic // {{ topic.repo }}#{{ topic.number }}</div>
-      <div class="row head">
-        <h1>{{ title }}</h1>
-        <span class="spacer" />
-        <button @click="openUrl(topic.url)">Open in GitHub</button>
-        <button :disabled="state?.loading" @click="refresh">{{ state?.loading ? "Loading…" : "Refresh" }}</button>
-        <button v-if="isCurrent" title="Put it aside; find it again under Switch" @click="park">Park</button>
-        <button v-else class="primary" @click="workOn(topic)">Work on this</button>
-      </div>
-      <div v-if="tree" class="row">
-        <template v-if="progress.total">
-          <span class="progress" aria-hidden="true"><span :style="{ width: (progress.completed / progress.total) * 100 + '%' }" /></span>
-          <span>{{ progress.completed }} of {{ progress.total }} done</span>
-        </template>
-        <span v-if="tree.closed" class="badge ok">closed on GitHub</span>
-        <span v-if="tree.epic.assignees.length" class="muted">{{ tree.epic.assignees.join(", ") }}</span>
-      </div>
-      <input
-        v-if="saved"
-        class="left-off"
-        :value="saved.note"
-        placeholder="Where did you leave off?"
-        aria-label="Where did you leave off?"
-        @change="setNote(topic.url, ($event.target as HTMLInputElement).value.trim())"
-      />
-    </header>
+  <div class="body">
+    <p v-if="topic.note" class="muted note">Left off: {{ topic.note }}</p>
 
     <div v-if="state?.error" class="error">{{ githubProblem(state.error, "scan") }}</div>
     <div v-if="error" class="error">{{ error }}</div>
@@ -149,7 +118,7 @@ onUnmounted(() => unlisten.forEach((u) => u()));
 
     <div class="cols">
       <div class="col">
-        <section class="panel">
+        <section>
           <div class="row card-head">
             <h2>Open</h2>
             <span class="count">{{ openItems.length }}</span>
@@ -184,7 +153,7 @@ onUnmounted(() => unlisten.forEach((u) => u()));
           </ul>
         </section>
 
-        <section v-if="doneItems.length" class="panel">
+        <section v-if="doneItems.length">
           <button class="row card-head fold" :aria-expanded="showDone" @click="showDone = !showDone">
             <h2>Done</h2>
             <span class="count">{{ doneItems.length }}</span>
@@ -213,6 +182,7 @@ onUnmounted(() => unlisten.forEach((u) => u()));
           :target-id="target?.id ?? null"
           :epic="{ url: topic.url, repo: topic.repo }"
           compact
+          class="todos"
           @run-started="(run) => emit('run-started', run)"
           @promoted="loadEpic(topic, true)"
         />
@@ -222,56 +192,34 @@ onUnmounted(() => unlisten.forEach((u) => u()));
 </template>
 
 <style scoped>
-.page {
-  padding: 24px 28px;
+.body {
+  padding: 14px 16px 16px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 12px;
 }
 
-header {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-bottom: 14px;
-  border-bottom: 1px solid var(--border);
-}
-
-.head button {
-  flex: none;
-}
-
-h1 {
+.note {
   margin: 0;
-  min-width: 0;
-  font-size: 24px;
-  color: var(--heading);
-  text-shadow: var(--title-glow);
-  overflow-wrap: anywhere;
+}
+
+/* Flat inside the section's own panel. */
+.todos {
+  border: none;
+  background: none;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.todos::before,
+.todos::after {
+  display: none;
 }
 
 h2 {
   margin: 0;
   font-size: 14px;
   color: var(--accent);
-}
-
-.left-off {
-  max-width: 640px;
-}
-
-.progress {
-  width: 180px;
-  height: 6px;
-  border-radius: 3px;
-  overflow: hidden;
-  background: color-mix(in srgb, var(--accent) 15%, transparent);
-}
-
-.progress > span {
-  display: block;
-  height: 100%;
-  background: var(--accent);
 }
 
 .cols {
@@ -322,6 +270,8 @@ ul {
   list-style: none;
   margin: 0;
   padding: 0;
+  max-height: 320px;
+  overflow-y: auto;
 }
 
 .item {

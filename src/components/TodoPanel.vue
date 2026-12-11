@@ -4,7 +4,7 @@ import type { UnlistenFn } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, on, reposOfTarget, timeAgo, type Config, type Run, type Todo } from "../api";
 
-const props = defineProps<{ config: Config; targetId?: string | null; compact?: boolean; epic?: { url: string; repo: string } }>();
+const props = defineProps<{ config: Config; targetId?: string | null; compact?: boolean; epic?: { url: string; repo: string }; withoutEpic?: string }>();
 const emit = defineEmits<{ "run-started": [run: Run]; promoted: [] }>();
 
 const todos = ref<Todo[]>([]);
@@ -22,6 +22,7 @@ const scoped = computed(() => props.targetId !== undefined && props.targetId !==
 const visible = computed(() =>
   todos.value.filter((t) => {
     if (props.epic) return t.epic === props.epic.url;
+    if (props.withoutEpic && t.epic === props.withoutEpic) return false;
     const sector = scoped.value ? props.targetId : sectorFilter.value;
     return !sector || t.targetId === sector;
   }),
