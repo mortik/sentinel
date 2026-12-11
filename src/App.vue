@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import type { UnlistenFn } from "@tauri-apps/api/event";
-import { api, githubProblem, isRateLimit, on, type Config, type InputStatus, type Run } from "./api";
+import { api, githubProblem, isRateLimit, on, type Config, type InputStatus, type Run, type Topic } from "./api";
+import { topicOf } from "./topics";
 import OverviewView from "./components/OverviewView.vue";
 import RunsView from "./components/RunsView.vue";
 import SchedulesView from "./components/SchedulesView.vue";
@@ -11,10 +12,12 @@ import TodoPanel from "./components/TodoPanel.vue";
 import ReleasesView from "./components/ReleasesView.vue";
 import DependabotView from "./components/DependabotView.vue";
 import SentinelLogo from "./components/SentinelLogo.vue";
+import EpicView from "./components/EpicView.vue";
+import TopicBar from "./components/TopicBar.vue";
 import NavIcon from "./components/NavIcon.vue";
 import { applyTheme } from "./theme";
 
-type View = { kind: "target"; id: string } | { kind: "inbox" } | { kind: "todos" } | { kind: "releases" } | { kind: "dependabot" } | { kind: "runs" } | { kind: "schedules" } | { kind: "settings"; start?: string };
+type View = { kind: "target"; id: string } | { kind: "epic"; topic: Topic } | { kind: "inbox" } | { kind: "todos" } | { kind: "releases" } | { kind: "dependabot" } | { kind: "runs" } | { kind: "schedules" } | { kind: "settings"; start?: string };
 
 const config = ref<Config | null>(null);
 const viewer = ref<string | null>(null);
@@ -206,6 +209,8 @@ onUnmounted(() => unlisten.forEach((u) => u()));
       </button>
     </aside>
 
+    <div class="stage">
+    <TopicBar v-if="config" :config="config" @open-epic="(topic) => (view = { kind: 'epic', topic })" />
     <main class="main">
       <div v-if="linkProblem && view.kind !== 'settings' && view.kind !== 'target'" class="banner" :class="isRateLimit(linkProblem) ? 'warn-banner' : 'error'">
         {{ linkProblem }}
@@ -227,6 +232,16 @@ onUnmounted(() => unlisten.forEach((u) => u()));
           @open-settings="(start) => (view = { kind: 'settings', start })"
           @open-run="(id) => { selectedRunId = id; view = { kind: 'runs' }; }"
           @select-target="(id) => (view = { kind: 'target', id })"
+          @open-epic="(e) => (view = { kind: 'epic', topic: topicOf(e, currentTarget!.id) })"
+        />
+        <EpicView
+          v-else-if="view.kind === 'epic' && config"
+          :key="view.topic.url"
+          :topic="view.topic"
+          :config="config"
+          :runs="runs"
+          @run-started="openRun"
+          @open-run="(id) => { selectedRunId = id; view = { kind: 'runs' }; }"
         />
         <div v-else-if="view.kind === 'todos' && config" class="todos-page">
           <header>
@@ -255,6 +270,7 @@ onUnmounted(() => unlisten.forEach((u) => u()));
         <SettingsView v-else-if="view.kind === 'settings' && config" :config="config" :start="view.start" @saved="onSaved" />
       </Transition>
     </main>
+    </div>
   </div>
 </template>
 
@@ -398,7 +414,16 @@ button.rail-item:hover:not(:disabled) {
   animation: pulse 2s ease-in-out infinite;
 }
 
+.stage {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
 .main {
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   min-width: 0;
 }

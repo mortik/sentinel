@@ -4,8 +4,8 @@ import type { UnlistenFn } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, on, reposOfTarget, timeAgo, type Config, type Run, type Todo } from "../api";
 
-const props = defineProps<{ config: Config; targetId?: string | null; compact?: boolean }>();
-const emit = defineEmits<{ "run-started": [run: Run] }>();
+const props = defineProps<{ config: Config; targetId?: string | null; compact?: boolean; epic?: { url: string; repo: string } }>();
+const emit = defineEmits<{ "run-started": [run: Run]; promoted: [] }>();
 
 const todos = ref<Todo[]>([]);
 const showDone = ref(false);
@@ -21,6 +21,7 @@ let unlisten: UnlistenFn | undefined;
 const scoped = computed(() => props.targetId !== undefined && props.targetId !== null);
 const visible = computed(() =>
   todos.value.filter((t) => {
+    if (props.epic) return t.epic === props.epic.url;
     const sector = scoped.value ? props.targetId : sectorFilter.value;
     return !sector || t.targetId === sector;
   }),
@@ -39,7 +40,7 @@ async function load() {
 async function add() {
   if (!text.value.trim()) return;
   const targetId = scoped.value ? props.targetId! : (newTarget.value ?? sectorFilter.value);
-  await api.addTodo(text.value, { targetId });
+  await api.addTodo(text.value, { targetId, epic: props.epic?.url });
   text.value = "";
 }
 
@@ -65,7 +66,7 @@ function startAction(t: Todo, mode: "issue" | "claude") {
     todo: t,
     mode,
     targetId,
-    repo: reposOfTarget(target)[0] ?? "",
+    repo: props.epic?.repo ?? reposOfTarget(target)[0] ?? "",
     prompt: "Take care of this small task. Keep the change minimal; push a branch and open a draft PR if code changes.",
   };
 }
@@ -78,6 +79,7 @@ async function runAction() {
   try {
     if (a.mode === "issue") {
       await api.promoteTodo(a.todo.id, a.repo);
+      emit("promoted");
     } else {
       const task = [a.todo.text, a.todo.notes].filter(Boolean).join("\n\n");
       const run = await api.startRun(a.targetId, a.repo, null, a.prompt, `--- Todo ---\n${task}`);
@@ -140,7 +142,7 @@ onUnmounted(() => unlisten?.());
         </datalist>
       </div>
       <textarea v-if="action.mode === 'claude'" v-model="action.prompt" rows="2" />
-      <p v-else class="muted small">Creates the issue with the todo as title and its notes as body, then ticks the todo off with the link.</p>
+      <p v-else class="muted small">Creates the issue with the todo as title and its notes as body, then ticks the todo off with the link.<template v-if="action.todo.epic"> The issue becomes a sub-issue of the todo's epic.</template></p>
       <div v-if="error" class="error">{{ error }}</div>
       <div class="row">
         <span class="spacer" />

@@ -1,0 +1,90 @@
+import { reactive, ref } from "vue";
+import { api, on, type Config, type EpicTree, type Target, type Topic, type Topics } from "./api";
+
+/** The epic you are working on, and the parked ones. */
+export const topics = ref<Topics>({ current: null, parked: [] });
+
+let started = false;
+
+export function trackTopics() {
+  if (started) return;
+  started = true;
+  void api.getTopics().then((t) => (topics.value = t));
+  void on<Topics>("topics-changed", (t) => (topics.value = t));
+}
+
+async function save(next: Topics) {
+  await api.setTopics(next);
+  topics.value = next;
+}
+
+const others = (url: string) => topics.value.parked.filter((t) => t.url !== url);
+
+/** Makes it the current topic; the one before is parked. */
+export async function workOn(topic: Topic) {
+  const { current, parked } = topics.value;
+  if (current?.url === topic.url) return;
+  const note = parked.find((t) => t.url === topic.url)?.note ?? topic.note;
+  await save({ current: { ...topic, note }, parked: [...(current ? [current] : []), ...others(topic.url)] });
+}
+
+export async function park() {
+  const { current, parked } = topics.value;
+  if (current) await save({ current: null, parked: [current, ...parked] });
+}
+
+/** Takes it off the list; the epic on GitHub and its todos stay as they are. */
+export async function drop(url: string) {
+  const { current } = topics.value;
+  await save({ current: current?.url === url ? null : current, parked: others(url) });
+}
+
+export async function setNote(url: string, note: string) {
+  const apply = (t: Topic) => (t.url === url ? { ...t, note } : t);
+  const { current, parked } = topics.value;
+  await save({ current: current && apply(current), parked: parked.map(apply) });
+}
+
+export const findTopic = (url: string) =>
+  [topics.value.current, ...topics.value.parked].find((t) => t?.url === url) ?? null;
+
+export function targetOfRepo(config: Config, repo: string): Target | undefined {
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  const covers = (t: Target) =>
+    same(t.scope, repo) || (same(t.scope, repo.split("/")[0]) && (!t.repos?.length || t.repos.some((r) => same(r, repo))));
+  return config.targets.find(covers);
+}
+
+interface EpicState {
+  tree: EpicTree | null;
+  error: string | null;
+  loading: boolean;
+  at: number;
+}
+
+const epics = reactive(new Map<string, EpicState>());
+
+// Reading a whole epic costs far more of the GitHub rate limit than a poll does.
+const EPIC_MAX_AGE = 3 * 60_000;
+
+export const epicState = (url: string) => epics.get(url) ?? null;
+
+export async function loadEpic(t: { url: string; repo: string; number: number }, force = false) {
+  if (!epics.has(t.url)) epics.set(t.url, { tree: null, error: null, loading: false, at: 0 });
+  const state = epics.get(t.url)!;
+  if (state.loading || (!force && Date.now() - state.at < EPIC_MAX_AGE)) return;
+  state.loading = true;
+  try {
+    state.tree = await api.getEpic(t.repo, t.number);
+    state.error = null;
+  } catch (e) {
+    state.error = String(e);
+  } finally {
+    state.at = Date.now();
+    state.loading = false;
+  }
+}
+
+export function topicOf(item: { url: string; repo: string; number: number; title: string }, targetId: string | null): Topic {
+  return { url: item.url, repo: item.repo, number: item.number, title: item.title, targetId, note: "" };
+}

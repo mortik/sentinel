@@ -40,7 +40,7 @@ const props = defineProps<{
   mode: "dashboard" | "stats";
   linkProblem: string | null;
 }>();
-const emit = defineEmits<{ "run-started": [run: Run]; "open-settings": [start?: string]; "open-run": [id: string]; "select-target": [id: string]; "update:mode": [mode: "dashboard" | "stats"] }>();
+const emit = defineEmits<{ "run-started": [run: Run]; "open-settings": [start?: string]; "open-run": [id: string]; "select-target": [id: string]; "open-epic": [epic: Item]; "update:mode": [mode: "dashboard" | "stats"] }>();
 
 // A sector not yet linked to AppSignal still gets the card, pointing at the
 // setting, as soon as there is an AppSignal input to link.
@@ -913,8 +913,8 @@ onUnmounted(() => {
                   :data-key="e.url"
                   role="link"
                   tabindex="0"
-                  @click="openUrl(e.url)"
-                  @keydown.enter="openUrl(e.url)"
+                  @click="emit('open-epic', e)"
+                  @keydown.enter="emit('open-epic', e)"
                 >
                   <span v-if="showRepoBadge" class="repo-badge" :title="e.repo">{{ repoLabel(e.repo) }}</span>
                   <span class="sub-title">{{ e.title }}</span>

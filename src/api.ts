@@ -158,6 +158,8 @@ export interface Todo {
   notes: string;
   targetId: string | null;
   link: string | null;
+  /** URL of the epic it belongs to. */
+  epic: string | null;
   done: boolean;
   createdAt: string;
   doneAt: string | null;
@@ -232,6 +234,36 @@ export interface Item {
   projects?: { number: number; status: string | null }[];
   rereview?: Rereview;
   subIssues?: { total: number; completed: number };
+}
+
+/** An issue below an epic, at any level. */
+export interface EpicChild extends Item {
+  /** 0 for the epic's own sub-issues. */
+  depth: number;
+  closed: boolean;
+  closedAt: string | null;
+  dropped: boolean;
+  prs: Item[];
+}
+
+export interface EpicTree {
+  epic: Item;
+  closed: boolean;
+  children: EpicChild[];
+}
+
+export interface Topic {
+  url: string;
+  repo: string;
+  number: number;
+  title: string;
+  targetId: string | null;
+  note: string;
+}
+
+export interface Topics {
+  current: Topic | null;
+  parked: Topic[];
 }
 
 export interface CalendarEvent {
@@ -484,11 +516,15 @@ export const api = {
   setInboxState: (ids: string[], state: { read?: boolean; done?: boolean }) =>
     invoke<void>("set_inbox_state", { ids, read: state.read ?? null, done: state.done ?? null }),
   listTodos: (includeDone: boolean) => invoke<Todo[]>("list_todos", { includeDone }),
-  addTodo: (text: string, opts: { notes?: string; targetId?: string | null; link?: string | null } = {}) =>
-    invoke<Todo>("add_todo", { text, notes: opts.notes ?? null, targetId: opts.targetId ?? null, link: opts.link ?? null }),
+  addTodo: (text: string, opts: { notes?: string; targetId?: string | null; link?: string | null; epic?: string | null } = {}) =>
+    invoke<Todo>("add_todo", { text, notes: opts.notes ?? null, targetId: opts.targetId ?? null, link: opts.link ?? null, epic: opts.epic ?? null }),
   updateTodo: (todo: Todo) => invoke<Todo>("update_todo", { todo }),
   deleteTodo: (id: string) => invoke<void>("delete_todo", { id }),
   promoteTodo: (id: string, repo: string) => invoke<Todo>("promote_todo", { id, repo }),
+  getTopics: () => invoke<Topics>("get_topics"),
+  setTopics: (topics: Topics) => invoke<void>("set_topics", { topics }),
+  getEpic: (repo: string, number: number) => invoke<EpicTree>("get_epic", { repo, number }),
+  listEpics: () => invoke<[string, Item[]][]>("list_epics"),
   inputStatus: () => invoke<Record<string, InputStatus>>("input_status"),
   testInput: (input: Input) => invoke<TestResult>("test_input", { input }),
   appsignalApps: (token: string) => invoke<AppsignalApp[]>("appsignal_apps", { token }),

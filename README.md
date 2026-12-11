@@ -49,6 +49,18 @@ The project status is filtered in the app, on up to 100 search results, because 
 
 It refreshes on every poll (default 60 s). A desktop and Telegram notification goes out only for a new review request, a new unanswered mention or a newly assigned issue, and for a PR whose bell you turned on, once its checks finish green. None goes out while Sentinel is in front. In the background you get desktop notifications while you are using the computer, and Telegram messages once there was no keyboard or mouse input for a few minutes (5 by default, Settings → Telegram) or the screen is locked; on systems where Sentinel can't read the idle time, Telegram gets them whenever Sentinel is in the background. The bell shows on PRs with running or failing checks, on the dashboard and the Dependabot page; it turns itself off after notifying, or when the PR is merged or closed.
 
+## Working on
+
+The bar at the top of every page shows the epic you are working on, with its progress and your open todos for it. *Pick an epic* (later *Switch*) lists every sector's open issues of type `Epic`, the ones in progress first; paste an issue link to use any other issue. Switching parks the previous epic, with a note on where you left off. *Finished* only takes it off the list; nothing changes on GitHub.
+
+A click on the bar, or on an epic in the Epics card, opens the epic's page:
+
+- **Open**: every issue below the epic that is not closed, at any level and across repos, with its open PRs, their state and a *Claude* button
+- **Done**: the closed ones, latest first
+- **Todos**: your own, kept in Sentinel. *Issue* turns one into a sub-issue of the epic
+
+The progress counts the epic's direct sub-issues, as GitHub does. An open epic is read again at most every three minutes.
+
 ## Claude runs
 
 Every run is `claude -p` in stream-json mode, started in a fresh git worktree named `sentinel-<run-id>`:
