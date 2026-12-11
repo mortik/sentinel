@@ -72,7 +72,7 @@ const calendar = cached<{ events: CalendarEvent[]; error: string | null }>(() =>
 const loading = ref(false);
 const error = ref<string | null>(null);
 const asking = ref<{ item: Item | null; inbox?: InboxItem; repo: string; prompt: string } | null>(null);
-const starting = ref(false);
+const starting = ref<"run" | "terminal" | null>(null);
 const startError = ref<string | null>(null);
 let unlisten: UnlistenFn | undefined;
 let unlistenSessions: UnlistenFn | undefined;
@@ -678,7 +678,7 @@ function investigate(incident: ErrorIncident) {
 
 async function start() {
   if (!asking.value || starting.value || !asking.value.prompt.trim() || !asking.value.repo.includes("/")) return;
-  starting.value = true;
+  starting.value = "run";
   startError.value = null;
   try {
     const { item, repo, prompt } = asking.value;
@@ -688,13 +688,13 @@ async function start() {
   } catch (e) {
     startError.value = String(e);
   } finally {
-    starting.value = false;
+    starting.value = null;
   }
 }
 
 async function startInTerminal() {
   if (!asking.value || starting.value || !asking.value.repo.includes("/")) return;
-  starting.value = true;
+  starting.value = "terminal";
   startError.value = null;
   try {
     const { item, repo, prompt } = asking.value;
@@ -705,7 +705,7 @@ async function startInTerminal() {
   } catch (e) {
     startError.value = String(e);
   } finally {
-    starting.value = false;
+    starting.value = null;
   }
 }
 
@@ -834,7 +834,7 @@ onUnmounted(() => {
         </span>
         <span class="spacer" />
         <button
-          :disabled="starting || !asking.repo.includes('/')"
+          :disabled="!!starting || !asking.repo.includes('/')"
           :title="
             sessionFor(asking.repo, asking.item?.number ?? null)
               ? 'Reopen the conversation you started here, in its worktree. What you typed above is sent as the next message.'
@@ -842,10 +842,13 @@ onUnmounted(() => {
           "
           @click="startInTerminal"
         >
-          {{ sessionFor(asking.repo, asking.item?.number ?? null) ? "Reopen" : "Start" }} in {{ terminalName(config.terminal) }}
+          <template v-if="starting === 'terminal'">Starting…</template>
+          <template v-else>
+            {{ sessionFor(asking.repo, asking.item?.number ?? null) ? "Reopen" : "Start" }} in {{ terminalName(config.terminal) }}
+          </template>
         </button>
-        <button class="primary" :disabled="starting || !asking.prompt.trim() || !asking.repo.includes('/')" @click="start">
-          {{ starting ? "Starting…" : "Start run" }}
+        <button class="primary" :disabled="!!starting || !asking.prompt.trim() || !asking.repo.includes('/')" @click="start">
+          {{ starting === "run" ? "Starting…" : "Start run" }}
         </button>
       </div>
     </div>
