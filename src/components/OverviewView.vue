@@ -31,6 +31,7 @@ import TodoPanel from "./TodoPanel.vue";
 import InboxCard from "./InboxCard.vue";
 import StatsView from "./StatsView.vue";
 import BootRadar from "./BootRadar.vue";
+import NavIcon from "./NavIcon.vue";
 import { canWatchGreen, toggleWatchGreen, watchedGreen } from "../greenWatch";
 
 const props = defineProps<{
@@ -1206,9 +1207,11 @@ onUnmounted(() => {
                       class="watch-btn"
                       :class="{ on: watchedGreen.has(i.url) }"
                       :title="watchedGreen.has(i.url) ? 'Stop waiting for green checks' : 'Notify me once its checks are green'"
+                      aria-label="Notify once checks are green"
+                      :aria-pressed="watchedGreen.has(i.url)"
                       @click="toggleWatchGreen(i)"
                     >
-                      🔔
+                      <NavIcon name="bell" />
                     </button>
                     <button
                       class="ask-btn"
@@ -2115,6 +2118,16 @@ ul {
   font-size: 12.5px;
   padding: 3px 8px;
   opacity: 0.45;
+}
+
+.watch-btn svg {
+  display: block;
+  width: 15px;
+  height: 15px;
+}
+
+.watch-btn.on svg {
+  fill: currentcolor;
 }
 
 .watch-btn.on {

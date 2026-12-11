@@ -2,6 +2,7 @@
 import { cached } from "../pageCache";
 import { computed, onMounted, ref, watch } from "vue";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import NavIcon from "./NavIcon.vue";
 import { api, mergeBadge, terminalName, timeAgo, type Config, type Item, type Run } from "../api";
 import { canWatchGreen, toggleWatchGreen, watchedGreen } from "../greenWatch";
 
@@ -148,9 +149,11 @@ onMounted(load);
             class="mini watch"
             :class="{ watching: watchedGreen.has(pr.url) }"
             :title="watchedGreen.has(pr.url) ? 'Stop waiting for green checks' : 'Notify me once its checks are green'"
+            aria-label="Notify once checks are green"
+            :aria-pressed="watchedGreen.has(pr.url)"
             @click="toggleWatchGreen(pr)"
           >
-            🔔
+            <NavIcon name="bell" />
           </button>
           <button class="mini" :disabled="!!busy" title="Start a run that checks whether this update is safe to merge" @click="check(pr)">
             {{ busy === `check:${pr.url}` ? "…" : "Check" }}
@@ -248,5 +251,15 @@ h2:hover {
 .mini.watch.watching {
   opacity: 1;
   border-color: var(--accent);
+}
+
+.watch svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+
+.watch.watching svg {
+  fill: currentcolor;
 }
 </style>
