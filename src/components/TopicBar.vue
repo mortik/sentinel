@@ -12,10 +12,13 @@ trackTopics();
 const current = computed(() => topics.value.current);
 const state = computed(() => (current.value ? epicState(current.value.url) : null));
 const title = computed(() => state.value?.tree?.epic.title ?? current.value?.title ?? "");
+// GitHub's own count of the epic's sub-issues; without any, everything else in it.
 const progress = computed(() => {
+  const github = state.value?.tree?.epic.subIssues;
+  if (github?.total) return { label: "GitHub", done: github.completed, total: github.total };
   const tallies = current.value ? epicTally(current.value.url) : [];
   const sum = (key: "done" | "total") => tallies.reduce((n, t) => n + t[key], 0);
-  return { done: sum("done"), total: sum("total") };
+  return { label: "", done: sum("done"), total: sum("total") };
 });
 
 watch(
@@ -157,8 +160,9 @@ onUnmounted(() => {
           {{ title }}
         </button>
         <template v-if="progress.total">
+          <span v-if="progress.label" class="hud-label nowrap">{{ progress.label }}</span>
           <span class="progress" aria-hidden="true"><span :style="{ width: (progress.done / progress.total) * 100 + '%' }" /></span>
-          <span class="mono nowrap">{{ progress.done }} of {{ progress.total }} done</span>
+          <span class="mono nowrap">{{ progress.done }} of {{ progress.total }} · {{ Math.round((progress.done / progress.total) * 100) }}%</span>
         </template>
         <span v-if="state?.tree?.closed" class="badge ok">closed</span>
       </template>
