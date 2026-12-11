@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed } from "vue";
 import type { Config, Run } from "../api";
-import { epicProgress, epicState, loadEpic, topics } from "../topics";
+import { epicProgress, epicState, focusCollapsed as collapsed, loadEpic, topics } from "../topics";
 import EpicBody from "./EpicBody.vue";
 import TopicBar from "./TopicBar.vue";
 
@@ -15,10 +15,6 @@ const progress = computed(() => (current.value ? epicProgress(current.value.url)
 const onGithub = computed(() => !!current.value && !!epicState(current.value.url)?.tree?.epic.subIssues?.total);
 // Past this many the segments get too thin to count.
 const MAX_SEGMENTS = 30;
-
-const COLLAPSED = "epic-collapsed";
-const collapsed = ref(localStorage.getItem(COLLAPSED) === "1");
-watch(collapsed, (c) => localStorage.setItem(COLLAPSED, c ? "1" : "0"));
 </script>
 
 <template>

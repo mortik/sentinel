@@ -57,7 +57,7 @@ The focus card on every dashboard shows the epic you are working on; other pages
 
 - **Progress**: GitHub's own, with one segment per direct sub-issue, then finished against open issues, checklist tasks and todos
 - **Tasks**: every issue below the epic, at any level and across repos, open ones first, with their open PRs, their state and a *Claude* button. *Mine* narrows them to those assigned to you; *New* creates a sub-issue
-- **Todos**: your own, kept in Sentinel. They are added in the Todos card or on the Todos page: pick the topic or epic there, or when editing a todo, or move it to the current one with *+ Topic*; the Todos page can filter by topic. *Issue* turns one into a sub-issue of the epic
+- **Todos**: your own, kept in Sentinel. They are added in the Todos card or on the Todos page: pick the topic or epic there or when editing a todo; the Todos page can filter by topic. While the focus card is open, the dashboard's Todos card leaves out the focus epic's todos, since the card shows them. *Issue* turns one into a sub-issue of the epic
 
 Tasks are the checklist lines in the epic's text, except those under headings like *Done when* or *Acceptance criteria*, and those about one of its sub-issues. A task is finished once ticked, or once the issue it mentions first is closed or the pull request merged. The progress in the heading is GitHub's own, over the epic's direct sub-issues; an epic without any shows its tasks and todos instead. An open epic is read again at most every three minutes.
 

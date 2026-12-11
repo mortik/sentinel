@@ -1,8 +1,12 @@
-import { computed, reactive, ref } from "vue";
+import { computed, reactive, ref, watch } from "vue";
 import { api, on, type Config, type EpicTree, type Item, type Target, type Topic, type Todo, type Topics } from "./api";
 
 /** The epic you are working on, and the parked ones. */
 export const topics = ref<Topics>({ current: null, parked: [] });
+
+const COLLAPSED = "epic-collapsed";
+export const focusCollapsed = ref(localStorage.getItem(COLLAPSED) === "1");
+watch(focusCollapsed, (c) => localStorage.setItem(COLLAPSED, c ? "1" : "0"));
 
 const todos = ref<Todo[]>([]);
 

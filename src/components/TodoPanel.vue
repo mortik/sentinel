@@ -3,9 +3,9 @@ import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, on, reposOfTarget, timeAgo, type Config, type Run, type Todo } from "../api";
-import { loadChoices, topicChoices, topics } from "../topics";
+import { loadChoices, topicChoices } from "../topics";
 
-const props = defineProps<{ config: Config; targetId?: string | null; compact?: boolean; epic?: { url: string; repo: string } }>();
+const props = defineProps<{ config: Config; targetId?: string | null; compact?: boolean; hideEpic?: string | null; epic?: { url: string; repo: string } }>();
 const emit = defineEmits<{ "run-started": [run: Run]; promoted: [] }>();
 
 const todos = ref<Todo[]>([]);
@@ -25,6 +25,7 @@ const scoped = computed(() => props.targetId !== undefined && props.targetId !==
 const visible = computed(() =>
   todos.value.filter((t) => {
     if (props.epic) return t.epic === props.epic.url;
+    if (props.hideEpic && t.epic === props.hideEpic) return false;
     if (topicFilter.value && t.epic !== topicFilter.value) return false;
     const sector = scoped.value ? props.targetId : sectorFilter.value;
     return !sector || t.targetId === sector;
@@ -41,10 +42,6 @@ function sectorName(id: string | null) {
 const choices = computed(() => topicChoices.value.filter((c) => !c.epic || !scoped.value || c.targetId === props.targetId));
 
 const topicTitle = (url: string) => topicChoices.value.find((t) => t.url === url)?.title ?? `Epic #${url.split("/").pop()}`;
-
-async function setTopic(t: Todo, epic: string | null) {
-  await api.updateTodo({ ...t, epic });
-}
 
 // A topic taken off the list must not keep filtering.
 watch(choices, (list) => {
@@ -193,14 +190,6 @@ onUnmounted(() => unlisten?.());
             <span v-if="!epic && t.epic" class="badge info topic-badge" :title="topicTitle(t.epic)"><span>{{ topicTitle(t.epic) }}</span></span>
             <span class="age mono">{{ timeAgo(t.done ? (t.doneAt ?? t.createdAt) : t.createdAt) }} ago</span>
           </div>
-          <button
-            v-if="!t.done && topics.current && t.epic !== topics.current.url"
-            class="to-topic"
-            :title="`Move to the current topic: ${topics.current.title}`"
-            @click="setTopic(t, topics.current.url)"
-          >
-            + Topic
-          </button>
           <div class="actions">
             <button v-if="t.link" title="Open link" @click="openUrl(t.link)">Link</button>
             <template v-if="!t.done">
@@ -293,12 +282,6 @@ h2 {
 .topic-select {
   width: auto;
   max-width: 130px;
-}
-
-.to-topic {
-  flex: none;
-  font-size: 12.5px;
-  padding: 2px 8px;
 }
 
 .topic-badge {

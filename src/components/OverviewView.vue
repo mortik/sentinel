@@ -25,7 +25,7 @@ import {
   githubProblem,
   isRateLimit,
 } from "../api";
-import { epicNext, targetOfRepo, topicOf, topics, workOn } from "../topics";
+import { epicNext, focusCollapsed, targetOfRepo, topicOf, topics, workOn } from "../topics";
 import NextSteps, { type Step } from "./NextSteps.vue";
 import EpicSection from "./EpicSection.vue";
 import AskPanel, { type Asking } from "./AskPanel.vue";
@@ -1022,6 +1022,7 @@ onUnmounted(() => {
             id="card-todos"
             :config="config"
             :target-id="target.id"
+            :hide-epic="focusCollapsed ? null : topics.current?.url"
             compact
             @run-started="(r) => emit('run-started', r)"
           />
