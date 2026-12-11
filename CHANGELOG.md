@@ -1,5 +1,32 @@
 # Changelog
 
+## [1.1.0](https://github.com/sentinel-hud/sentinel/compare/v1.0.0...v1.1.0) (2026-12-11)
+
+
+### Features
+
+* an epic shows finished against open issues, checklist tasks and todos ([7acdc02](https://github.com/sentinel-hud/sentinel/commit/7acdc0210ec4b022d2158d5d312797cd1ebfdcca))
+* backend creates issues and reports a pull request's size ([b9fa2f3](https://github.com/sentinel-hud/sentinel/commit/b9fa2f306a0eccc44eb10d428fbd51972b3ca5d6))
+* backend for epics, the current topic and todos that belong to an epic ([7f88889](https://github.com/sentinel-hud/sentinel/commit/7f8888944d9dd2dece26a45a05a7e873c082ede8))
+* ranked next steps and a focus epic card on the dashboard ([938283c](https://github.com/sentinel-hud/sentinel/commit/938283c633e068bbe7fc272e45b5d2660836a497))
+* the current epic is a section at the top of the dashboard ([49f26a1](https://github.com/sentinel-hud/sentinel/commit/49f26a1f52124e526eec26f0d20cb66e1aefed30))
+* the current epic shows GitHub's own progress ([4d69a47](https://github.com/sentinel-hud/sentinel/commit/4d69a47bc76e0972305ef1b3164f2fc40bcdf46d))
+* Today shows events from several calendars ([07f70bc](https://github.com/sentinel-hud/sentinel/commit/07f70bc70d3cab8f908302d41115545843a210b6))
+* todos are added in one place, with a choice of topic or epic ([83030cb](https://github.com/sentinel-hud/sentinel/commit/83030cb74234a2f8a70bab39b5b2d3b8fda1948c))
+* todos can be given a topic and filtered by it ([a5efc4d](https://github.com/sentinel-hud/sentinel/commit/a5efc4d96cf88a9fc095ae8a3c2a2db4e3db0c0e))
+* track the epic you are working on, with a page of what is open and done ([92ec54a](https://github.com/sentinel-hud/sentinel/commit/92ec54a9a5d547f8ed7f6af065564bda6ee5d5fa))
+
+
+### Bug Fixes
+
+* a merge stops counting as "main red" once main has passed since ([7b5717a](https://github.com/sentinel-hud/sentinel/commit/7b5717a78f2ddd34a68e0af1613b975792822115))
+* an epic's checklist leaves out merged PRs of its sub-issues ([5198937](https://github.com/sentinel-hud/sentinel/commit/5198937530533d54cfb51156354a9535874ce1a0))
+* Join finds call links in more calendar fields, and only on real call hosts ([824fe18](https://github.com/sentinel-hud/sentinel/commit/824fe18bb1d8c200f21be9825ee0ab39d9c5a0ef))
+* no extra space under the focus card's todos ([80ab97b](https://github.com/sentinel-hud/sentinel/commit/80ab97bac33accc3169662596c663cc3204a2c32))
+* run worktree setup inside the terminal session ([3c41ad9](https://github.com/sentinel-hud/sentinel/commit/3c41ad90a229425cf633dc3be795c768c9ef0253))
+* show Starting… on the button that was clicked ([55f47a6](https://github.com/sentinel-hud/sentinel/commit/55f47a6837e61924b0e36d12337ab2772f8326d3))
+* the focus epic's todos show once on the dashboard, without a + Topic button ([9986e04](https://github.com/sentinel-hud/sentinel/commit/9986e0445628ef9c1ce4066bedfa23cf92912f83))
+
 ## [1.0.0](https://github.com/sentinel-hud/sentinel/compare/v0.2.0...v1.0.0) (2026-12-10)
 
 
