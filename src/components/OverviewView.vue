@@ -10,6 +10,7 @@ import {
   stateBadges,
   on,
   readyToMerge,
+  reposOfTarget,
   timeAgo,
   type Config,
   type ErrorIncident,
@@ -24,7 +25,8 @@ import {
   githubProblem,
   isRateLimit,
 } from "../api";
-import { topicOf, topics, workOn } from "../topics";
+import { epicNext, targetOfRepo, topicOf, topics, workOn } from "../topics";
+import NextSteps, { type Step } from "./NextSteps.vue";
 import EpicSection from "./EpicSection.vue";
 import AskPanel, { type Asking } from "./AskPanel.vue";
 import TodoPanel from "./TodoPanel.vue";
@@ -102,6 +104,8 @@ const inboxCounts = reactive<Record<string, number>>({});
 // `hint` explains the card on hover; `note` is data worth showing in the header.
 type Section = { key: string; title: string; hint: string; note?: string; items: Item[]; error?: string | null; mixedKinds?: boolean };
 type Card =
+  | { key: string; type: "next" }
+  | { key: string; type: "focus" }
   | { key: string; type: "errors" }
   | { key: string; type: "inbox"; input: Config["inputs"][number] }
   | { key: string; type: "todos" }
@@ -121,9 +125,10 @@ const columns = computed<Card[][]>(() => {
     type: "section",
     s: { ...s, mixedKinds: new Set(s.items.map((i) => i.kind)).size > 1 },
   });
-  const left: Card[] = [];
+  const left: Card[] = [{ key: "next", type: "next" }];
   const right: Card[] = [
     ...(hasCalendar.value ? [{ key: "today", type: "today" } as Card] : []),
+    { key: "focus", type: "focus" },
     { key: "todos", type: "todos" },
   ];
   if (o?.errors || o?.errorsError || appsignalUnlinked.value) left.push({ key: "errors", type: "errors" });
@@ -167,15 +172,54 @@ const columns = computed<Card[][]>(() => {
   return [left, right];
 });
 
-type NowEntry = { text: string; title: string; target: string } | { text: string; title: string; run: string };
-type NowGroup = { label: string; cls: "bad" | "warn" | "ok" | "info"; card: string; entries: NowEntry[] };
-const NOW_MAX = 3;
 const BLOCKED_RUN_DAYS = 2;
 
-const prEntry = (i: Item): NowEntry => ({ text: `#${i.number}`, title: `${i.repo}#${i.number} ${i.title}`, target: i.url });
+const me = ref("");
+void api.getViewer().then((login) => (me.value = login), () => {});
 
-// Everything that needs you, most urgent first, across the cards.
-const nowGroups = computed<NowGroup[]>(() => {
+// Rough reading time of a review; a guess from the size of the change.
+function reviewEstimate(i: Item): Step["estimate"] {
+  const lines = i.changedLines;
+  if (lines == null) return undefined;
+  const minutes = lines <= 30 ? 5 : lines <= 150 ? 10 : lines <= 400 ? 20 : lines <= 800 ? 30 : lines <= 1500 ? 45 : 60;
+  return { minutes, lines };
+}
+
+function itemStep(i: Item, label: string, cls: Step["cls"], why: string, quick?: { label: string; prompt: string }): Step {
+  const step: Step = { key: i.url, label, cls, ref: `#${i.number}`, title: i.title, why: showRepoBadge.value ? `${repoLabel(i.repo)} · ${why}` : why, open: () => void openUrl(i.url) };
+  if (quick) {
+    const existing = quickRun(i, quick.prompt);
+    step.action = {
+      label: existing ? `Open ${quick.label}` : quick.label,
+      title: existing ? "Open the run already started for this" : "Start a Claude run for this",
+      busy: quickStarting.value === i.url,
+      run: () => void startQuick(i, quick.prompt),
+    };
+  }
+  return step;
+}
+
+// The next task of the focus epic, when the epic belongs to this sector.
+const focusStep = computed<Step[]>(() => {
+  const topic = topics.value.current;
+  if (!topic || (topic.targetId ?? targetOfRepo(props.config, topic.repo)?.id) !== props.target.id) return [];
+  const open = epicNext(topic.url, me.value);
+  const item = open.find((i) => resumable(i)) ?? open[0];
+  if (!item) return [];
+  const resume = resumable(item);
+  const step = itemStep(item, "Focus", "info", resume ? "You already started on this task of your focus epic." : "The next open task of your focus epic.");
+  step.action = {
+    label: resume?.kind === "run" ? "Open run" : resume ? "Resume" : "Start",
+    title: claudeTitle(item),
+    busy: resuming.value === item.url,
+    run: () => void claude(item),
+  };
+  return [step];
+});
+
+// Everything that needs you, most urgent first, across the cards: what is
+// broken, then the focus epic, then your PRs, then what others wait for.
+const steps = computed<Step[]>(() => {
   const o = overview.value;
   const since = Date.now() - BLOCKED_RUN_DAYS * 86_400_000;
   const blocked = props.runs.filter(
@@ -187,68 +231,78 @@ const nowGroups = computed<NowGroup[]>(() => {
       Date.parse(r.finishedAt ?? r.createdAt) > since,
   );
   const mine = o?.myPrs ?? [];
-  const groups: NowGroup[] = [
-    {
-      label: "Run blocked",
-      cls: "bad",
-      card: "",
-      entries: blocked.map((r) => ({
-        text: r.number ? `#${r.number}` : r.repo.split("/")[1],
-        title: `${r.repo}: ${r.prompt.slice(0, 120)}\n${r.denials.length} tool call(s) need approval`,
-        run: r.id,
+  const all: Step[] = [
+    ...(o?.merged ?? [])
+      .filter((m) => m.status === "red")
+      .map((m): Step => ({
+        key: `merged:${m.url}`,
+        label: "Main red",
+        cls: "bad",
+        ref: `#${m.number}`,
+        title: m.title,
+        why: `Your merge broke the default branch of ${repoLabel(m.repo)}.`,
+        open: () => void openUrl(m.url),
       })),
-    },
-    {
-      label: "New errors",
-      cls: "bad",
-      card: "errors",
-      entries: (o?.errors?.incidents ?? [])
-        .filter((e) => e.new)
-        .map((e) => ({ text: `#${e.number}`, title: `${e.name}${e.message ? `: ${e.message}` : ""}`, target: `error:${e.number}` })),
-    },
-    {
-      label: "Main red",
-      cls: "bad",
-      card: "myPrs",
-      entries: (o?.merged ?? [])
-        .filter((m) => m.status === "red")
-        .map((m) => ({ text: `#${m.number}`, title: `${m.repo}#${m.number} ${m.title} turned the default branch red`, target: `merged:${m.url}` })),
-    },
-    { label: "Checks failing", cls: "bad", card: "myPrs", entries: mine.filter(checksFailing).map(prEntry) },
-    { label: "Conflict", cls: "bad", card: "myPrs", entries: mine.filter((i) => i.mergeable === "CONFLICTING").map(prEntry) },
-    {
-      label: "Changes requested",
-      cls: "warn",
-      card: "myPrs",
-      entries: mine.filter((i) => i.reviewDecision === "CHANGES_REQUESTED").map(prEntry),
-    },
-    { label: "Ready to merge", cls: "ok", card: "myPrs", entries: mine.filter(readyToMerge).map(prEntry) },
-    { label: "Review", cls: "info", card: "reviews", entries: (o?.reviews ?? []).map(prEntry) },
-    { label: "Re-review", cls: "info", card: "reviews", entries: (o?.rereviews ?? []).map(prEntry) },
-    { label: "Mentions", cls: "info", card: "mentioned", entries: (o?.mentioned ?? []).map(prEntry) },
-    ...inboxCards.value.map(
-      (input): NowGroup => ({
-        label: input.label,
+    ...blocked.map((r): Step => {
+      const open = () => emit("open-run", r.id);
+      const n = r.denials.length;
+      return {
+        key: `run:${r.id}`,
+        label: "Run blocked",
+        cls: "bad",
+        ref: r.number ? `#${r.number}` : "",
+        title: r.prompt.slice(0, 120),
+        why: `${n} tool call${n === 1 ? " needs" : "s need"} your approval.`,
+        open,
+        action: { label: "Open run", title: "See what it wants to do", run: open },
+      };
+    }),
+    ...(o?.errors?.incidents ?? [])
+      .filter((e) => e.new)
+      .map((e): Step => ({
+        key: `error:${e.number}`,
+        label: "New error",
+        cls: "bad",
+        ref: `#${e.number}`,
+        title: `${e.name}${e.message ? `: ${e.message}` : ""}`,
+        why: `Introduced by the current deploy, ${e.inDeploy} time${e.inDeploy === 1 ? "" : "s"} so far.`,
+        open: () => jump(`error:${e.number}`),
+        action: { label: "Investigate", title: "Ask Claude to find the cause", run: () => investigate(e) },
+      })),
+    ...focusStep.value,
+    ...mine.filter(checksFailing).map((i) => itemStep(i, "Checks failing", "bad", "Your PR's checks fail.", { label: "Fix CI", prompt: PROMPT.fixCi })),
+    ...mine.filter((i) => i.mergeable === "CONFLICTING").map((i) => itemStep(i, "Conflict", "bad", "Your PR conflicts with its base branch.")),
+    ...mine
+      .filter((i) => i.reviewDecision === "CHANGES_REQUESTED")
+      .map((i) => itemStep(i, "Changes requested", "warn", "A reviewer asked for changes.", { label: "Address", prompt: PROMPT.address })),
+    ...mine.filter(readyToMerge).map((i) => itemStep(i, "Ready to merge", "ok", "Checks are green and nothing blocks it.")),
+    ...(o?.reviews ?? []).map((i) => ({
+      ...itemStep(i, "Review", "info", `Requested on @${i.author}'s PR.`, { label: "Review", prompt: PROMPT.review }),
+      estimate: reviewEstimate(i),
+    })),
+    ...(o?.rereviews ?? []).map((i) => itemStep(i, "Re-review", "info", `@${i.author}'s PR moved on since you looked.`, { label: "Review", prompt: PROMPT.review })),
+    ...(o?.mentioned ?? []).map((i) => itemStep(i, "Mention", "info", "You have not answered yet.")),
+    ...inboxCards.value
+      .filter((input) => inboxCounts[input.id])
+      .map((input): Step => ({
+        key: `inbox:${input.id}`,
+        label: "Inbox",
         cls: "info",
-        card: input.id,
-        entries: inboxCounts[input.id] ? [{ text: `${inboxCounts[input.id]}×`, title: `Open items from ${input.label}`, target: `card:${input.id}` }] : [],
-      }),
-    ),
+        ref: "",
+        title: input.label,
+        why: `${inboxCounts[input.id]} open item${inboxCounts[input.id] === 1 ? "" : "s"}.`,
+        open: () => jump(`card:${input.id}`),
+      })),
   ];
-  return groups
-    .filter((g) => g.entries.length)
-    .map((g) =>
-      g.entries.length > NOW_MAX && g.card
-        ? { ...g, entries: [{ text: `${g.entries.length}×`, title: g.entries.map((e) => e.title).join("\n"), target: `card:${g.card}` }] }
-        : g,
-    );
+  // One step per item: its most urgent one.
+  const seen = new Set<string>();
+  return all.filter((s) => !seen.has(s.key) && seen.add(s.key));
 });
 
-function jump(entry: NowEntry) {
-  if ("run" in entry) return emit("open-run", entry.run);
-  const node = entry.target.startsWith("card:")
-    ? document.getElementById(`card-${entry.target.slice(5)}`)
-    : document.querySelector(`[data-key="${CSS.escape(entry.target)}"]`);
+function jump(target: string) {
+  const node = target.startsWith("card:")
+    ? document.getElementById(`card-${target.slice(5)}`)
+    : document.querySelector(`[data-key="${CSS.escape(target)}"]`);
   if (!node) return;
   node.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" });
   node.classList.remove("flash");
@@ -567,8 +621,10 @@ function cardRefreshing(card: Card) {
   return !!source && refreshing[source];
 }
 
+const defaultRepo = () => (props.target.scope.includes("/") ? props.target.scope : (Object.keys(props.target.repoPaths)[0] ?? ""));
+
 function ask(item: Item | null) {
-  const repo = item?.repo ?? (props.target.scope.includes("/") ? props.target.scope : Object.keys(props.target.repoPaths)[0] ?? "");
+  const repo = item?.repo ?? defaultRepo();
   asking.value = { item, repo, prompt: "" };
   askCount.value++;
 }
@@ -679,23 +735,6 @@ onUnmounted(() => {
       <span>{{ n.text }}<template v-if="n.warn && overview"> · showing the data from {{ timeAgo(overview.fetchedAt) }} ago</template></span>
     </div>
 
-    <EpicSection
-      :config="config"
-      :runs="runs"
-      @run-started="(run) => emit('run-started', run)"
-      @open-run="(id) => emit('open-run', id)"
-    />
-
-    <nav v-if="nowGroups.length" class="now panel" aria-label="Needs you now">
-      <span class="hud-label now-label">Now</span>
-      <span v-for="g in nowGroups" :key="g.label" class="now-group badge" :class="g.cls">
-        {{ g.label }}
-        <button v-for="(entry, n) in g.entries" :key="n" class="now-jump" :title="entry.title" @click="jump(entry)">
-          {{ entry.text }}
-        </button>
-      </span>
-    </nav>
-
     <div v-if="expanded" class="backdrop" @click="expanded = null" />
     <BootRadar
       v-if="!overview && !error"
@@ -713,7 +752,15 @@ onUnmounted(() => {
           :data-card="card.key"
           v-track-overflow="card.key"
         >
-          <section v-if="card.type === 'errors'" id="card-errors" class="card panel">
+          <NextSteps v-if="card.type === 'next'" :steps="steps" :repo="defaultRepo()" :repos="reposOfTarget(target)" />
+          <EpicSection
+            v-else-if="card.type === 'focus'"
+            :config="config"
+            :runs="runs"
+            @run-started="(run) => emit('run-started', run)"
+            @open-run="(id) => emit('open-run', id)"
+          />
+          <section v-else-if="card.type === 'errors'" id="card-errors" class="card panel">
             <header class="row card-head">
               <h2>
                 {{ overview?.errors?.deploy || appsignalUnlinked ? "Errors this release" : "Open errors" }}
@@ -1302,38 +1349,6 @@ h2 {
   font-size: 11.5px;
 }
 
-.now {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 10px;
-  padding: 10px 14px;
-}
-
-.now-label {
-  margin-right: 2px;
-}
-
-.now-group {
-  font-size: 11.5px;
-  padding: 2px 4px 2px 8px;
-}
-
-.now-jump {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  text-transform: none;
-  letter-spacing: 0;
-  padding: 0 6px;
-  color: inherit;
-  border-color: currentcolor;
-  background: transparent;
-}
-
-.now-jump:hover {
-  background: color-mix(in srgb, currentcolor 15%, transparent);
-}
-
 .flash {
   animation: flash 1.8s ease-out;
 }
@@ -1346,6 +1361,11 @@ h2 {
   100% {
     background: transparent;
   }
+}
+
+/* The focus card's picker opens over the cards below. */
+.card-wrap:has(.picker) {
+  z-index: 5;
 }
 
 .card-wrap {

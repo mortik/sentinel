@@ -230,6 +230,8 @@ export interface Item {
   labels: Label[];
   assignees: string[];
   commentCount: number;
+  /** Lines a pull request adds and deletes. */
+  changedLines?: number | null;
   issueType: string | null;
   projects?: { number: number; status: string | null }[];
   rereview?: Rereview;
@@ -532,6 +534,7 @@ export const api = {
   promoteTodo: (id: string, repo: string) => invoke<Todo>("promote_todo", { id, repo }),
   getTopics: () => invoke<Topics>("get_topics"),
   setTopics: (topics: Topics) => invoke<void>("set_topics", { topics }),
+  createIssue: (repo: string, title: string, epic: string | null) => invoke<string>("create_issue", { repo, title, epic }),
   getEpic: (repo: string, number: number) => invoke<EpicTree>("get_epic", { repo, number }),
   listEpics: () => invoke<[string, Item[]][]>("list_epics"),
   inputStatus: () => invoke<Record<string, InputStatus>>("input_status"),

@@ -28,7 +28,7 @@ For each target (an org such as `fleetyards`, or a repo such as `fleetyards/flee
 
 A bar chart shows the activity per day (per week for 90 days), and a table breaks it down by repository. Reviews and comments come from items updated in the window, up to 100 each; when a search hits that cap, the page says so.
 
-A **Now** strip above the cards lists what needs you, most urgent first: runs of this sector blocked on a tool call in the last two days, new errors from this deploy, a merge of yours that broke the default branch, your PRs with failing checks, a conflict, changes requested or ready to merge, review requests, PRs to re-review, mentions and inbox cards with open items. Each entry jumps to its row (or opens the run); a group of more than three becomes one jump to its card.
+**Next steps**, the first card, ranks what needs you. First what is broken: a merge of yours that broke the default branch, runs of this sector blocked on a tool call in the last two days, new errors from this deploy. Then the next task of your focus epic, if it belongs to this sector; your PRs with failing checks, a conflict, changes requested or ready to merge; review requests, with a reading time guessed from the size of the change; PRs to re-review; mentions; and inbox cards with open items. A click on a step opens it, its button does the next thing, usually with Claude, and *New issue* creates one.
 
 Switch sectors with the tabs at the top of the dashboard header, or with ⌘1–⌘9 in the order of Settings. The narrow bar on the left opens the dashboard, Releases, Dependabot, Inbox, Todos, Runs, Schedules and Settings; hover an icon for its name. Counts on the icons show unread inbox items, open todos and active runs, and the bottom icon shows the GitHub link and scans on click.
 
@@ -51,13 +51,12 @@ It refreshes on every poll (default 60 s). A desktop and Telegram notification g
 
 ## Working on
 
-The section at the top of every dashboard shows the epic you are working on; other pages show it as a slim bar that leads back there. *Pick an epic* (later *Switch*) lists every sector's open issues of type `Epic`, the ones in progress first; paste an issue link to use any other issue. Switching parks the previous epic, with a note on where you left off. *Finished* only takes it off the list; nothing changes on GitHub.
+The focus card on every dashboard shows the epic you are working on; other pages show it as a slim bar that leads back there. *Pick an epic* (later *Switch*) lists every sector's open issues of type `Epic`, the ones in progress first; paste an issue link to use any other issue. Switching parks the previous epic, with a note on where you left off. *Finished* only takes it off the list; nothing changes on GitHub.
 
-*Work on* in the Epics card picks an epic too. The section, which *Hide* folds to its heading, shows:
+*Work on* in the Epics card picks an epic too. The card, which *Show less* folds to its heading, shows:
 
-- **Status**: finished against open issues, checklist tasks and todos
-- **Open**: every issue below the epic that is not closed, at any level and across repos, with its open PRs, their state and a *Claude* button
-- **Done**: the closed ones, latest first
+- **Progress**: GitHub's own, with one segment per direct sub-issue, then finished against open issues, checklist tasks and todos
+- **Tasks**: every issue below the epic, at any level and across repos, open ones first, with their open PRs, their state and a *Claude* button. *Mine* narrows them to those assigned to you; *New* creates a sub-issue
 - **Todos**: your own, kept in Sentinel. They are added in the Todos card or on the Todos page: pick the topic or epic there, or when editing a todo, or move it to the current one with *+ Topic*; the Todos page can filter by topic. *Issue* turns one into a sub-issue of the epic
 
 Tasks are the checklist lines in the epic's text, except those under headings like *Done when* or *Acceptance criteria*, and those about one of its sub-issues. A task is finished once ticked, or once the issue it mentions first is closed or the pull request merged. The progress in the heading is GitHub's own, over the epic's direct sub-issues; an epic without any shows its tasks and todos instead. An open epic is read again at most every three minutes.

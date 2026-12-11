@@ -1,5 +1,5 @@
 import { computed, reactive, ref } from "vue";
-import { api, on, type Config, type EpicTree, type Target, type Topic, type Todo, type Topics } from "./api";
+import { api, on, type Config, type EpicTree, type Item, type Target, type Topic, type Todo, type Topics } from "./api";
 
 /** The epic you are working on, and the parked ones. */
 export const topics = ref<Topics>({ current: null, parked: [] });
@@ -124,6 +124,31 @@ export function epicTally(url: string): Tally[] {
     tally("Tasks", tree.tasks.map((t) => t.done)),
     tally("Todos", todos.value.filter((t) => t.epic === url).map((t) => t.done)),
   ].filter((t) => t.total);
+}
+
+/** GitHub's own count of the epic's sub-issues; without any, everything else in it. */
+export function epicProgress(url: string) {
+  const github = epics.get(url)?.tree?.epic.subIssues;
+  if (github?.total) return { done: github.completed, total: github.total };
+  const tallies = epicTally(url);
+  const sum = (key: "done" | "total") => tallies.reduce((n, t) => n + t[key], 0);
+  return { done: sum("done"), total: sum("total") };
+}
+
+/** The issues and pull requests left in an epic that you could pick up, best first. */
+export function epicNext(url: string, me: string): Item[] {
+  const tree = epics.get(url)?.tree;
+  if (!tree) return [];
+  const { children, tasks } = tree;
+  // An issue with open work below it is not itself the next thing to do.
+  const leaf = (n: number) => {
+    for (let k = n + 1; k < children.length && children[k].depth > children[n].depth; k++) if (!children[k].closed) return false;
+    return true;
+  };
+  const open = children.filter((c, n) => !c.closed && leaf(n));
+  const free = (i: Item) => i.assignees.length === 0 || i.assignees.includes(me);
+  const rank = (i: Item & { prs?: Item[] }) => (i.prs?.length ? 2 : 0) + (i.assignees.includes(me) ? 0 : 1);
+  return [...open, ...tasks.flatMap((t) => (!t.done && t.item ? [t.item] : []))].filter(free).sort((a, b) => rank(a) - rank(b));
 }
 
 export async function loadEpic(t: { url: string; repo: string; number: number }, force = false) {

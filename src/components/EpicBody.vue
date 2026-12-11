@@ -2,9 +2,10 @@
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { api, githubProblem, on, stateBadges, timeAgo, type Config, type EpicChild, type Item, type Run, type Target, type Topic } from "../api";
+import { api, githubProblem, on, reposOfTarget, stateBadges, type Config, type EpicChild, type Item, type Run, type Target, type Topic } from "../api";
 import { useClaudeItems } from "../claudeItems";
 import { epicState, epicTally, loadEpic, targetOfRepo } from "../topics";
+import NewIssue from "./NewIssue.vue";
 import AskPanel, { type Asking } from "./AskPanel.vue";
 import TodoPanel from "./TodoPanel.vue";
 
@@ -20,16 +21,64 @@ const target = computed(
 
 const tally = computed(() => epicTally(props.topic.url));
 const hasTodos = computed(() => tally.value.some((t) => t.label === "Todos"));
-const openTasks = computed(() => tree.value?.tasks.filter((t) => !t.done) ?? []);
-const doneTasks = computed(() => tree.value?.tasks.filter((t) => t.done) ?? []);
-const openCount = computed(() => openItems.value.length + openTasks.value.length);
-const doneCount = computed(() => doneItems.value.length + doneTasks.value.length);
-const openItems = computed(() => tree.value?.children.filter((c) => !c.closed) ?? []);
-const doneItems = computed(() =>
-  (tree.value?.children.filter((c) => c.closed) ?? []).sort((a, b) => (b.closedAt ?? "").localeCompare(a.closedAt ?? "")),
-);
-const manyRepos = computed(() => new Set(tree.value?.children.map((c) => c.repo)).size > 1);
-const showDone = ref(false);
+
+interface Row {
+  key: string;
+  title: string;
+  url: string | null;
+  done: boolean;
+  dropped: boolean;
+  depth: number;
+  assignees: string[];
+  item: Item | null;
+  prs: Item[];
+  mine: boolean;
+}
+
+const me = ref("");
+const mineIn = (logins: string[]) => logins.includes(me.value);
+
+// Open work first; nesting only shows there, since a done list mixes levels.
+const rows = computed<Row[]>(() => {
+  const { children = [], tasks = [] } = tree.value ?? {};
+  const all: Row[] = [
+    ...children.map((c) => ({
+      key: c.url,
+      title: c.title,
+      url: c.url,
+      done: c.closed,
+      dropped: c.dropped,
+      depth: c.closed ? 0 : c.depth,
+      assignees: c.assignees,
+      item: c,
+      prs: c.prs,
+      mine: mineIn(c.assignees),
+    })),
+    ...tasks.map((t) => ({
+      key: t.text,
+      title: t.text,
+      url: t.url,
+      done: t.done,
+      dropped: false,
+      depth: 0,
+      assignees: t.item?.assignees ?? [],
+      item: t.item,
+      prs: t.item?.kind === "pr" && !t.done ? [t.item] : [],
+      mine: mineIn(t.item?.assignees ?? []),
+    })),
+  ];
+  return all.sort((a, b) => Number(a.done) - Number(b.done));
+});
+
+const open = (list: Row[]) => list.filter((r) => !r.done).length;
+const mine = computed(() => rows.value.filter((r) => r.mine));
+const picked = ref<"mine" | "all" | null>(null);
+const filter = computed(() => picked.value ?? (open(mine.value) ? "mine" : "all"));
+const shown = computed(() => (filter.value === "mine" ? mine.value : rows.value));
+const hidden = computed(() => open(rows.value) - open(shown.value));
+
+const people = (logins: string[]) => logins.map((l) => (l === me.value ? "you" : `@${l}`)).join(", ");
+const creating = ref(false);
 
 // Children follow their parent, so the nearest shallower item before a child is its parent.
 const parents = computed(() => {
@@ -89,6 +138,7 @@ const loadSessions = () => (target.value ? claude.loadSessions() : Promise.resol
 
 const unlisten: UnlistenFn[] = [];
 onMounted(async () => {
+  void api.getViewer().then((login) => (me.value = login), () => {});
   void loadEpic(props.topic);
   void loadSessions();
   unlisten.push(
@@ -105,12 +155,9 @@ onUnmounted(() => unlisten.forEach((u) => u()));
 <template>
   <div class="body">
     <div v-if="tally.length" class="tally" role="status">
-      <div v-for="t in tally" :key="t.label" class="tally-item">
-        <strong>{{ t.label }}</strong>
-        <span class="progress" aria-hidden="true"><span :style="{ width: (t.done / t.total) * 100 + '%' }" /></span>
-        <span>{{ t.done }} finished</span>
-        <span class="muted">{{ t.total - t.done }} open</span>
-      </div>
+      <span v-for="t in tally" :key="t.label">
+        <strong>{{ t.label }}</strong> {{ t.done }} finished, {{ t.total - t.done }} open
+      </span>
     </div>
 
     <p v-if="topic.note" class="muted note">Left off: {{ topic.note }}</p>
@@ -131,119 +178,82 @@ onUnmounted(() => unlisten.forEach((u) => u()));
       @terminal-started="() => { asking = null; loadSessions(); }"
     />
 
-    <div class="cols" :class="{ single: !hasTodos }">
-      <div class="col">
-        <section>
-          <div class="row card-head">
-            <h2>Open</h2>
-            <span class="count">{{ openCount }}</span>
+    <section>
+      <div class="row tasks-head">
+        <h3>Tasks</h3>
+        <span class="spacer" />
+        <div class="filter" role="group" aria-label="Show">
+          <button :class="{ on: filter === 'mine' }" :aria-pressed="filter === 'mine'" @click="picked = 'mine'">Mine · {{ open(mine) }}</button>
+          <button :class="{ on: filter === 'all' }" :aria-pressed="filter === 'all'" @click="picked = 'all'">All · {{ open(rows) }}</button>
+        </div>
+        <button title="Create an issue below this epic" @click="creating = !creating">New</button>
+      </div>
+      <NewIssue
+        v-if="creating"
+        class="create"
+        :repo="topic.repo"
+        :repos="reposOfTarget(target)"
+        :epic="topic.url"
+        @created="loadEpic(topic, true)"
+        @close="creating = false"
+      />
+      <p v-if="!tree && !state?.error" class="none muted">Loading the epic…</p>
+      <p v-else-if="tree && !rows.length" class="none muted">This epic has no sub-issues or checklist yet.</p>
+      <ul>
+        <li v-for="r in shown" :key="r.key" :class="{ done: r.done }" :style="{ paddingLeft: `${r.depth * 16}px` }">
+          <span class="box" :class="{ full: r.done }" :aria-label="r.done ? 'finished' : 'open'" role="img" />
+          <div class="main">
+            <div class="line">
+              <span
+                class="title"
+                :class="{ plain: !r.url }"
+                :title="r.title"
+                :role="r.url ? 'link' : undefined"
+                :tabindex="r.url ? 0 : undefined"
+                @click="r.url && openUrl(r.url)"
+                @keydown.enter="r.url && openUrl(r.url)"
+              ><span v-if="r.item" class="muted">#{{ r.item.number }}</span> {{ r.title }}</span>
+              <span v-if="r.dropped" class="badge">not planned</span>
+              <span class="muted who">{{ people(r.assignees) }}</span>
+            </div>
+            <div v-if="!r.done && r.item && parents.get(r.item.url)?.closed" class="muted meta">in {{ parents.get(r.item.url)!.title }} (closed)</div>
+            <div v-for="p in r.done ? [] : r.prs" :key="p.url" class="meta">
+              <a href="#" @click.prevent="openUrl(p.url)">PR #{{ p.number }}</a>
+              <span v-if="p.isDraft" class="badge">draft</span>
+              <span v-for="b in stateBadges(p)" :key="b.text" class="badge" :class="b.cls" :title="b.title">{{ b.text }}</span>
+            </div>
           </div>
-          <p v-if="!tree && !state?.error" class="none muted">Loading the epic…</p>
-          <p v-else-if="tree && !tree.children.length && !tree.tasks.length" class="none muted">This epic has no sub-issues or checklist yet.</p>
-          <p v-else-if="tree && !openCount" class="none muted">Everything is done.</p>
-          <ul>
-            <li v-for="c in openItems" :key="c.url" class="item" :style="{ paddingLeft: `${16 + c.depth * 22}px` }">
-              <div class="main">
-                <div class="title" role="link" tabindex="0" @click="openUrl(c.url)" @keydown.enter="openUrl(c.url)">{{ c.title }}</div>
-                <div class="meta muted">
-                  <span class="mono">{{ manyRepos ? c.repo.split("/")[1] : "" }}#{{ c.number }}</span>
-                  <span v-if="c.issueType" class="badge">{{ c.issueType }}</span>
-                  <span>{{ c.assignees.length ? c.assignees.join(", ") : "unassigned" }}</span>
-                  <span v-if="c.subIssues?.total" class="mono">{{ c.subIssues.completed }}/{{ c.subIssues.total }} done</span>
-                  <span v-if="parents.get(c.url)?.closed">in {{ parents.get(c.url)!.title }} (closed)</span>
-                </div>
-                <div v-for="p in c.prs" :key="p.url" class="meta">
-                  <a href="#" @click.prevent="openUrl(p.url)">PR #{{ p.number }}</a>
-                  <span v-if="p.isDraft" class="badge">draft</span>
-                  <span v-for="b in stateBadges(p)" :key="b.text" class="badge" :class="b.cls" :title="b.title">{{ b.text }}</span>
-                </div>
-              </div>
-              <span v-if="target" class="claude-btns">
-                <button :class="{ live: claude.resumable(c) }" :title="claude.claudeTitle(c)" :disabled="opening === c.url" @click="openClaude(c)">
-                  {{ claudeLabel(c) }}
-                </button>
-                <button v-if="claude.resumable(c)" title="New Claude prompt for this item" @click="ask(c)">+</button>
-              </span>
-            </li>
-            <li v-for="t in openTasks" :key="t.text" class="item">
-              <div class="main">
-                <div v-if="t.url" class="title" role="link" tabindex="0" @click="openUrl(t.url)" @keydown.enter="openUrl(t.url)">{{ t.text }}</div>
-                <div v-else class="title plain">{{ t.text }}</div>
-                <div class="meta muted">
-                  <span class="badge">checklist</span>
-                  <template v-if="t.item">
-                    <span class="mono">{{ t.item.kind === "pr" ? "PR " : "" }}#{{ t.item.number }}</span>
-                    <span v-if="t.item.isDraft" class="badge">draft</span>
-                    <span v-for="b in stateBadges(t.item)" :key="b.text" class="badge" :class="b.cls" :title="b.title">{{ b.text }}</span>
-                  </template>
-                </div>
-              </div>
-              <span v-if="target && t.item" class="claude-btns">
-                <button :class="{ live: claude.resumable(t.item) }" :title="claude.claudeTitle(t.item)" :disabled="opening === t.item.url" @click="openClaude(t.item)">
-                  {{ claudeLabel(t.item) }}
-                </button>
-                <button v-if="claude.resumable(t.item)" title="New Claude prompt for this item" @click="ask(t.item)">+</button>
-              </span>
-            </li>
-          </ul>
-        </section>
+          <span v-if="target && r.item && !r.done" class="claude-btns">
+            <button :class="{ live: claude.resumable(r.item) }" :title="claude.claudeTitle(r.item)" :disabled="opening === r.item.url" @click="openClaude(r.item)">
+              {{ claudeLabel(r.item) }}
+            </button>
+            <button v-if="claude.resumable(r.item)" title="New Claude prompt for this item" @click="ask(r.item)">+</button>
+          </span>
+        </li>
+      </ul>
+      <p v-if="hidden" class="muted hidden-note">{{ hidden }} open hidden: not assigned to you</p>
+    </section>
 
-        <section v-if="doneCount">
-          <button class="row card-head fold" :aria-expanded="showDone" @click="showDone = !showDone">
-            <h2>Done</h2>
-            <span class="count">{{ doneCount }}</span>
-            <span class="spacer" />
-            <span class="muted">{{ showDone ? "Hide" : "Show" }}</span>
-          </button>
-          <ul v-if="showDone">
-            <li v-for="c in doneItems" :key="c.url" class="item done">
-              <div class="main">
-                <div class="title" role="link" tabindex="0" @click="openUrl(c.url)" @keydown.enter="openUrl(c.url)">{{ c.title }}</div>
-                <div class="meta muted">
-                  <span class="mono">{{ manyRepos ? c.repo.split("/")[1] : "" }}#{{ c.number }}</span>
-                  <span v-if="c.closedAt">{{ timeAgo(c.closedAt) }} ago</span>
-                  <span v-if="c.dropped" class="badge">not planned</span>
-                </div>
-              </div>
-            </li>
-            <li v-for="t in doneTasks" :key="t.text" class="item done">
-              <div class="main">
-                <div v-if="t.url" class="title" role="link" tabindex="0" @click="openUrl(t.url)" @keydown.enter="openUrl(t.url)">{{ t.text }}</div>
-                <div v-else class="title plain">{{ t.text }}</div>
-                <div class="meta muted">
-                  <span class="badge">checklist</span>
-                  <template v-if="t.item">
-                    <span class="mono">{{ t.item.kind === "pr" ? "PR " : "" }}#{{ t.item.number }}</span>
-                  </template>
-                </div>
-              </div>
-            </li>
-          </ul>
-        </section>
-      </div>
-
-      <div v-if="hasTodos" class="col">
-        <TodoPanel
-          :key="topic.url"
-          :config="config"
-          :target-id="target?.id ?? null"
-          :epic="{ url: topic.url, repo: topic.repo }"
-          compact
-          class="todos"
-          @run-started="(run) => emit('run-started', run)"
-          @promoted="loadEpic(topic, true)"
-        />
-      </div>
-    </div>
+    <TodoPanel
+      v-if="hasTodos"
+      :key="topic.url"
+      :config="config"
+      :target-id="target?.id ?? null"
+      :epic="{ url: topic.url, repo: topic.repo }"
+      compact
+      class="todos"
+      @run-started="(run) => emit('run-started', run)"
+      @promoted="loadEpic(topic, true)"
+    />
   </div>
 </template>
 
 <style scoped>
 .body {
-  padding: 14px 16px 16px;
+  padding: 10px 14px 12px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
 .note {
@@ -253,118 +263,79 @@ onUnmounted(() => unlisten.forEach((u) => u()));
 .tally {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 28px;
+  gap: 2px 16px;
+  color: var(--text-soft);
 }
 
-.tally-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.progress {
-  width: 80px;
-  height: 5px;
-  border-radius: 3px;
-  overflow: hidden;
-  background: color-mix(in srgb, var(--accent) 15%, transparent);
-}
-
-.progress > span {
-  display: block;
-  height: 100%;
-  background: var(--ok);
-}
-
-/* Flat inside the section's own panel. */
-.todos {
-  border: none;
-  background: none;
-  box-shadow: none;
-  backdrop-filter: none;
-}
-
-.todos::before,
-.todos::after {
-  display: none;
-}
-
-h2 {
+h3 {
   margin: 0;
-  font-size: 14px;
-  color: var(--accent);
-}
-
-.cols {
-  display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr);
-  gap: 18px;
-  align-items: start;
-}
-
-.cols.single {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.col {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  min-width: 0;
-}
-
-@media (max-width: 980px) {
-  .cols {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.card-head {
-  padding: 10px 14px;
-  border-bottom: var(--head-rule-w) solid color-mix(in srgb, var(--accent) var(--head-rule-mix), var(--border));
-  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) var(--head-tint), transparent), transparent 75%);
-}
-
-.fold {
-  width: 100%;
-  border-width: 0 0 var(--head-rule-w);
-  border-radius: 0;
-}
-
-.count {
-  font-family: var(--font-mono);
   font-size: 13px;
-  font-weight: 600;
   color: var(--accent);
 }
 
-.none {
-  margin: 0;
-  padding: 14px;
+.tasks-head {
+  flex-wrap: wrap;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+
+.tasks-head button,
+.claude-btns button {
+  font-size: 12.5px;
+  padding: 2px 8px;
+}
+
+.filter {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.filter button {
+  color: var(--muted);
+  border-color: var(--border);
+}
+
+.filter .on {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: rgb(var(--accent-rgb) / 12%);
+}
+
+.create {
+  margin: 10px 0;
+}
+
+.none,
+.hidden-note {
+  margin: 8px 0 0;
 }
 
 ul {
   list-style: none;
   margin: 0;
   padding: 0;
-  max-height: 320px;
+  max-height: 360px;
   overflow-y: auto;
 }
 
-.item {
+li {
   display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 11px 16px;
-  border-bottom: 1px solid rgb(var(--accent-rgb) / 7%);
+  align-items: flex-start;
+  gap: 9px;
+  padding: 7px 0;
 }
 
-.item:last-child {
-  border-bottom: none;
+.box {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  margin-top: 6px;
+  border: 2px solid var(--accent);
+  border-radius: 3px;
 }
 
-.item:hover {
-  background: var(--bg-hover);
+.box.full {
+  background: var(--accent);
 }
 
 .main {
@@ -372,10 +343,16 @@ ul {
   min-width: 0;
 }
 
+.line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
 .title {
+  flex: 1;
+  min-width: 0;
   font-weight: 600;
-  font-size: 16px;
-  line-height: 1.3;
   overflow-wrap: anywhere;
   cursor: pointer;
 }
@@ -385,25 +362,33 @@ ul {
 }
 
 .done .title {
+  font-weight: 500;
   color: var(--muted);
+  text-decoration: line-through;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.who {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
 }
 
 .meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 10px;
-  margin-top: 3px;
-  font-size: 14px;
+  gap: 4px 8px;
+  font-size: 13px;
 }
 
 .meta a {
   color: var(--accent);
-}
-
-.mono {
-  font-family: var(--font-mono);
-  font-size: 12px;
 }
 
 .claude-btns {
@@ -412,12 +397,21 @@ ul {
   gap: 4px;
 }
 
-.claude-btns button {
-  font-size: 12.5px;
-  padding: 3px 10px;
-}
-
 .claude-btns .live {
   border-color: var(--accent);
+}
+
+/* Flat inside the card's own panel. */
+.todos {
+  border: none;
+  background: none;
+  box-shadow: none;
+  backdrop-filter: none;
+  margin: 0 -14px;
+}
+
+.todos::before,
+.todos::after {
+  display: none;
 }
 </style>

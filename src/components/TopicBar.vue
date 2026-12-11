@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import type { UnlistenFn } from "@tauri-apps/api/event";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, githubProblem, on, type Config, type Item, type Topic } from "../api";
-import { drop, epicState, epicTally, loadEpic, park, setNote, targetOfRepo, topicOf, topics, trackTopics, workOn } from "../topics";
+import { drop, epicState, epicProgress, loadEpic, park, setNote, targetOfRepo, topicOf, topics, trackTopics, workOn } from "../topics";
 
 const props = defineProps<{ config: Config; embedded?: boolean }>();
 const emit = defineEmits<{ "open-epic": [topic: Topic] }>();
@@ -12,14 +13,7 @@ trackTopics();
 const current = computed(() => topics.value.current);
 const state = computed(() => (current.value ? epicState(current.value.url) : null));
 const title = computed(() => state.value?.tree?.epic.title ?? current.value?.title ?? "");
-// GitHub's own count of the epic's sub-issues; without any, everything else in it.
-const progress = computed(() => {
-  const github = state.value?.tree?.epic.subIssues;
-  if (github?.total) return { label: "GitHub", done: github.completed, total: github.total };
-  const tallies = current.value ? epicTally(current.value.url) : [];
-  const sum = (key: "done" | "total") => tallies.reduce((n, t) => n + t[key], 0);
-  return { label: "", done: sum("done"), total: sum("total") };
-});
+const progress = computed(() => (current.value ? epicProgress(current.value.url) : { done: 0, total: 0 }));
 
 watch(
   () => current.value?.url,
@@ -153,14 +147,15 @@ onUnmounted(() => {
 <template>
   <div ref="root" class="topic-bar" :class="{ embedded }">
     <div class="row bar">
-      <span class="hud-label nowrap">Working on</span>
+      <span class="hud-label nowrap">{{ embedded ? "Focus" : "Working on" }}</span>
       <template v-if="current">
-        <strong v-if="embedded" class="topic">{{ title }}</strong>
+        <h2 v-if="embedded" class="focus-title">
+          <a href="#" title="Open in GitHub" @click.prevent="openUrl(current.url)"><span class="muted">#{{ current.number }}</span> {{ title }}</a>
+        </h2>
         <button v-else class="topic" :title="current.note ? `Left off: ${current.note}` : 'Show it on the dashboard'" @click="emit('open-epic', current)">
           {{ title }}
         </button>
-        <template v-if="progress.total">
-          <span v-if="progress.label" class="hud-label nowrap">{{ progress.label }}</span>
+        <template v-if="progress.total && !embedded">
           <span class="progress" aria-hidden="true"><span :style="{ width: (progress.done / progress.total) * 100 + '%' }" /></span>
           <span class="mono nowrap">{{ progress.done }} of {{ progress.total }} · {{ Math.round((progress.done / progress.total) * 100) }}%</span>
         </template>
@@ -227,6 +222,32 @@ onUnmounted(() => {
 
 .embedded .bar {
   flex-wrap: wrap;
+  padding: 8px 14px;
+  gap: 6px;
+}
+
+.embedded .bar button,
+.embedded .bar :slotted(button) {
+  font-size: 12.5px;
+  padding: 3px 9px;
+}
+
+.focus-title {
+  order: -1;
+  flex: 1 0 100%;
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.focus-title a {
+  color: var(--heading);
+  text-decoration: none;
+}
+
+.focus-title a:hover {
+  text-decoration: underline;
 }
 
 .bar button {
