@@ -410,6 +410,11 @@ li {
   margin: 0 -14px;
 }
 
+/* The rows carry their own padding. */
+.todos:last-child {
+  margin-bottom: -12px;
+}
+
 .todos::before,
 .todos::after {
   display: none;
